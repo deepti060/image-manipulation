@@ -8,7 +8,7 @@ import {
   type FabricObject,
   type FabricObjectProps,
 } from 'fabric'
-import type { ShapeObject, ShapeType, StrokeStyle } from '@/store/editorStore'
+import type { ShapeObject, ShapeType, StrokeStyle } from '@/types/editor'
 
 export const shapeOptions: Array<{ id: ShapeType; label: string }> = [
   { id: 'rectangle', label: 'Rectangle' },

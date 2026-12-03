@@ -29,8 +29,8 @@ export default function HomePage() {
             Edit images quickly, right in your browser.
           </h1>
           <p className="mt-4 max-w-xl text-base text-slate-600 dark:text-slate-400">
-            Upload an image, crop, resize, rotate, flip, add formatted text, and download your
-            final result.
+            Upload an image to crop with custom shapes, fine-tune adjustments and filters, add
+            styled text or shapes, and export directly from your browser.
           </p>
           <LandingUpload />
         </div>
