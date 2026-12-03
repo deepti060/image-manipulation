@@ -400,7 +400,7 @@ export function TextPanel() {
             </div>
             <RangeSlider
               id="shadow-blur"
-              label="Blur"
+              label="Blur" 
               min={0}
               max={30}
               value={shadow.blur}
