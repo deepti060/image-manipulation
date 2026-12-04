@@ -13,6 +13,8 @@ import {
   type FrameSettings,
   type ImageAdjustments,
   type ImageState,
+  type MosaicBrushMode,
+  type MosaicPattern,
   type ShapeObject,
   type ShapeType,
   type StrokeStyle,
@@ -30,6 +32,8 @@ export type {
   FrameSettings,
   ImageAdjustments,
   ImageState,
+  MosaicBrushMode,
+  MosaicPattern,
   ShapeObject,
   ShapeType,
   StrokeStyle,
@@ -56,6 +60,16 @@ type EditorStore = {
   cropCornerRadius: number
   cropRegion: CropRegion | null
   cropTargetSize: CropTargetSize | null
+
+  // Mosaic brush state
+  isMosaicMode: boolean
+  mosaicPattern: MosaicPattern
+  mosaicIntensity: number
+  mosaicBrushMode: MosaicBrushMode
+  mosaicBrushSize: number
+  mosaicHasStrokes: boolean
+  mosaicApplyTick: number
+  mosaicResetTick: number
 
   // History
   history: EditorSnapshot[]
@@ -85,6 +99,15 @@ type EditorStore = {
   setCropCornerRadius: (radius: number) => void
   setCropRegion: (region: CropRegion | null) => void
   setCropTargetSize: (target: CropTargetSize | null) => void
+
+  setIsMosaicMode: (active: boolean) => void
+  setMosaicPattern: (pattern: MosaicPattern) => void
+  setMosaicIntensity: (intensity: number) => void
+  setMosaicBrushMode: (mode: MosaicBrushMode) => void
+  setMosaicBrushSize: (size: number) => void
+  setMosaicHasStrokes: (hasStrokes: boolean) => void
+  triggerMosaicApply: () => void
+  triggerMosaicCancel: () => void
 
   addText: (text: TextObject) => void
   updateText: (id: string, updates: Partial<TextObject>, recordHistory?: boolean) => void
@@ -125,6 +148,15 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
   cropRegion: null,
   cropTargetSize: null,
 
+  isMosaicMode: false,
+  mosaicPattern: 'square',
+  mosaicIntensity: 50,
+  mosaicBrushMode: 'add',
+  mosaicBrushSize: 24,
+  mosaicHasStrokes: false,
+  mosaicApplyTick: 0,
+  mosaicResetTick: 0,
+
   history: [],
   future: [],
 
@@ -132,6 +164,8 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
     set((state) => ({
       activeTab,
       isCropping: activeTab === 'crop' ? state.isCropping : false,
+      isMosaicMode: activeTab === 'adjust' ? state.isMosaicMode : false,
+      mosaicHasStrokes: activeTab === 'adjust' ? state.mosaicHasStrokes : false,
     })),
 
   setSelectedId: (selectedId) => set({ selectedId }),
@@ -156,6 +190,8 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
         isCropping: false,
         cropRegion: null,
         cropTargetSize: null,
+        isMosaicMode: false,
+        mosaicHasStrokes: false,
         zoom: 'fit' as const,
         isComparing: false,
       }
@@ -219,6 +255,7 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
   setIsCropping: (isCropping) =>
     set((state) => ({
       isCropping,
+      isMosaicMode: isCropping ? false : state.isMosaicMode,
       cropRegion: isCropping ? state.cropRegion : null,
       cropTargetSize: isCropping ? state.cropTargetSize : null,
     })),
@@ -244,6 +281,27 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
       cropAspect: cropTargetSize ? cropTargetSize.width / cropTargetSize.height : null,
       isCropping: true,
     }),
+
+  setIsMosaicMode: (isMosaicMode) =>
+    set((state) => ({
+      isMosaicMode,
+      isCropping: isMosaicMode ? false : state.isCropping,
+      selectedId: isMosaicMode ? null : state.selectedId,
+      mosaicHasStrokes: isMosaicMode ? state.mosaicHasStrokes : false,
+      mosaicResetTick: isMosaicMode ? state.mosaicResetTick : state.mosaicResetTick + 1,
+    })),
+  setMosaicPattern: (mosaicPattern) => set({ mosaicPattern }),
+  setMosaicIntensity: (mosaicIntensity) => set({ mosaicIntensity }),
+  setMosaicBrushMode: (mosaicBrushMode) => set({ mosaicBrushMode }),
+  setMosaicBrushSize: (mosaicBrushSize) => set({ mosaicBrushSize }),
+  setMosaicHasStrokes: (mosaicHasStrokes) => set({ mosaicHasStrokes }),
+  triggerMosaicApply: () => set((state) => ({ mosaicApplyTick: state.mosaicApplyTick + 1 })),
+  triggerMosaicCancel: () =>
+    set((state) => ({
+      isMosaicMode: false,
+      mosaicHasStrokes: false,
+      mosaicResetTick: state.mosaicResetTick + 1,
+    })),
 
   addText: (text) =>
     set((state) => ({
@@ -320,6 +378,8 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
       frame: previous.frame,
       selectedId: null,
       isCropping: false,
+      isMosaicMode: false,
+      mosaicHasStrokes: false,
       cropRegion: null,
       cropTargetSize: null,
       history: state.history.slice(0, -1),
@@ -340,6 +400,8 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
       frame: next.frame,
       selectedId: null,
       isCropping: false,
+      isMosaicMode: false,
+      mosaicHasStrokes: false,
       cropRegion: null,
       cropTargetSize: null,
       future: state.future.slice(0, -1),

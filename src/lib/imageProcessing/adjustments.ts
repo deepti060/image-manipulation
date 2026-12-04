@@ -13,7 +13,7 @@ import {
   getVignetteMultiplier,
 } from '@/lib/imageProcessing/filters'
 import { applyFrameToCanvas } from '@/lib/imageProcessing/frames'
-import { loadHtmlImage } from '@/lib/imageProcessing/transforms'
+import { drawStraightenedImage, loadHtmlImage } from '@/lib/imageProcessing/transforms'
 
 export function hasPendingAdjustments(
   adj: ImageAdjustments,
@@ -30,9 +30,12 @@ export function hasPendingAdjustments(
     adj.highlights !== DEFAULT_ADJUSTMENTS.highlights ||
     adj.shadows !== DEFAULT_ADJUSTMENTS.shadows ||
     adj.sharpness !== DEFAULT_ADJUSTMENTS.sharpness ||
+    adj.detail !== DEFAULT_ADJUSTMENTS.detail ||
+    adj.gradation !== DEFAULT_ADJUSTMENTS.gradation ||
     adj.blur !== DEFAULT_ADJUSTMENTS.blur ||
     adj.opacity !== DEFAULT_ADJUSTMENTS.opacity ||
     adj.invert !== DEFAULT_ADJUSTMENTS.invert ||
+    adj.straighten !== DEFAULT_ADJUSTMENTS.straighten ||
     (filter.preset !== 'none' && filter.intensity > 0) ||
     frame.style !== 'none'
   )
@@ -40,6 +43,66 @@ export function hasPendingAdjustments(
 
 function clampByte(v: number): number {
   return v < 0 ? 0 : v > 255 ? 255 : v
+}
+
+function applyStructureDetail(
+  data: Uint8ClampedArray,
+  width: number,
+  height: number,
+  amount: number,
+) {
+  if (amount <= 0 || width < 5 || height < 5) return
+  const total = width * height
+  const lum = new Float32Array(total)
+  for (let i = 0; i < total; i++) {
+    const idx = i * 4
+    lum[i] = 0.299 * data[idx] + 0.587 * data[idx + 1] + 0.114 * data[idx + 2]
+  }
+
+  // Fast separable 5-tap box blur for local luminance average
+  const temp = new Float32Array(total)
+  const blurred = new Float32Array(total)
+  const radius = 2
+
+  for (let y = 0; y < height; y++) {
+    const rowOffset = y * width
+    for (let x = 0; x < width; x++) {
+      let sum = 0
+      let count = 0
+      const xStart = Math.max(0, x - radius)
+      const xEnd = Math.min(width - 1, x + radius)
+      for (let kx = xStart; kx <= xEnd; kx++) {
+        sum += lum[rowOffset + kx]
+        count++
+      }
+      temp[rowOffset + x] = sum / count
+    }
+  }
+
+  for (let y = 0; y < height; y++) {
+    const rowOffset = y * width
+    const yStart = Math.max(0, y - radius)
+    const yEnd = Math.min(height - 1, y + radius)
+    const count = yEnd - yStart + 1
+    for (let x = 0; x < width; x++) {
+      let sum = 0
+      for (let ky = yStart; ky <= yEnd; ky++) {
+        sum += temp[ky * width + x]
+      }
+      blurred[rowOffset + x] = sum / count
+    }
+  }
+
+  const strength = (amount / 100) * 1.65
+  for (let i = 0; i < total; i++) {
+    const idx = i * 4
+    if (data[idx + 3] === 0) continue
+    const highFreq = lum[i] - blurred[i]
+    const delta = highFreq * strength
+    data[idx] = clampByte(data[idx] + delta)
+    data[idx + 1] = clampByte(data[idx + 1] + delta)
+    data[idx + 2] = clampByte(data[idx + 2] + delta)
+  }
 }
 
 function applySharpen(data: Uint8ClampedArray, width: number, height: number, amount: number) {
@@ -90,6 +153,19 @@ export function renderProcessedCanvas(
   const w = canvas.width
   const h = canvas.height
 
+  // Prepare straightened base if straighten angle is non-zero
+  let baseSource: HTMLImageElement | HTMLCanvasElement = sourceImg
+  if (Math.abs(adj.straighten) >= 0.01) {
+    const straightCanvas = document.createElement('canvas')
+    straightCanvas.width = w
+    straightCanvas.height = h
+    const sCtx = straightCanvas.getContext('2d')
+    if (sCtx) {
+      drawStraightenedImage(sCtx, sourceImg, w, h, adj.straighten)
+      baseSource = straightCanvas
+    }
+  }
+
   // Apply blur with edge padding so edges do not bleed transparency
   const scaledBlur = adj.blur * blurScale
   if (scaledBlur > 0.05) {
@@ -99,16 +175,16 @@ export function renderProcessedCanvas(
     blurCanvas.height = h + pad * 2
     const bCtx = blurCanvas.getContext('2d')
     if (bCtx) {
-      bCtx.drawImage(sourceImg, 0, 0, blurCanvas.width, blurCanvas.height)
+      bCtx.drawImage(baseSource, 0, 0, blurCanvas.width, blurCanvas.height)
       bCtx.filter = `blur(${scaledBlur.toFixed(2)}px)`
-      bCtx.drawImage(sourceImg, pad, pad, w, h)
+      bCtx.drawImage(baseSource, pad, pad, w, h)
       bCtx.filter = 'none'
       ctx.drawImage(blurCanvas, pad, pad, w, h, 0, 0, w, h)
     } else {
-      ctx.drawImage(sourceImg, 0, 0, w, h)
+      ctx.drawImage(baseSource, 0, 0, w, h)
     }
   } else {
-    ctx.drawImage(sourceImg, 0, 0, w, h)
+    ctx.drawImage(baseSource, 0, 0, w, h)
   }
 
   const needsPixelPass =
@@ -123,6 +199,8 @@ export function renderProcessedCanvas(
     adj.opacity !== 100 ||
     adj.invert ||
     adj.sharpness > 0 ||
+    adj.detail > 0 ||
+    adj.gradation !== 0 ||
     (filter.preset !== 'none' && filter.intensity > 0)
 
   if (!needsPixelPass) {
@@ -143,6 +221,7 @@ export function renderProcessedCanvas(
   const highlightAmt = adj.highlights * 1.1
   const shadowAmt = adj.shadows * 1.1
   const opacityMul = adj.opacity / 100
+  const gradationStrength = (adj.gradation / 100) * 0.14
   const doFilter = filter.preset !== 'none' && filter.intensity > 0
   const filterRecipe = doFilter ? getFilterRecipe(filter.preset) : null
   const vigStrength = filterRecipe?.vignette ?? 0
@@ -214,6 +293,16 @@ export function renderProcessedCanvas(
       b = lum + (b - lum) * satFactor
     }
 
+    // 6b. Structure Gradation (smooth tonal S-curve)
+    if (adj.gradation !== 0) {
+      const tr = clampByte(r) / 255
+      const tg = clampByte(g) / 255
+      const tb = clampByte(b) / 255
+      r = (tr - gradationStrength * Math.sin(Math.PI * 2 * tr)) * 255
+      g = (tg - gradationStrength * Math.sin(Math.PI * 2 * tg)) * 255
+      b = (tb - gradationStrength * Math.sin(Math.PI * 2 * tb)) * 255
+    }
+
     r = clampByte(r)
     g = clampByte(g)
     b = clampByte(b)
@@ -247,7 +336,10 @@ export function renderProcessedCanvas(
     }
   }
 
-  // 9. Sharpness convolution
+  // 9. Structure Detail & Sharpness convolution
+  if (adj.detail > 0) {
+    applyStructureDetail(data, w, h, adj.detail)
+  }
   if (adj.sharpness > 0) {
     applySharpen(data, w, h, adj.sharpness)
   }

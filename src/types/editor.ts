@@ -86,10 +86,16 @@ export type ImageAdjustments = {
   highlights: number // -100 to 100 (0 default)
   shadows: number // -100 to 100 (0 default)
   sharpness: number // 0 to 100 (0 default)
+  detail: number // 0 to 100 (0 default)
+  gradation: number // -100 to 100 (0 default)
   blur: number // 0 to 20 (0 default)
   opacity: number // 10 to 100 (100 default)
   invert: boolean // false default
+  straighten: number // -45 to 45 degrees (0 default)
 }
+
+export type MosaicPattern = 'square' | 'triangle' | 'hexagon'
+export type MosaicBrushMode = 'add' | 'erase'
 
 export type FilterSettings = {
   preset: FilterPresetId
@@ -200,9 +206,12 @@ export const DEFAULT_ADJUSTMENTS: ImageAdjustments = {
   highlights: 0,
   shadows: 0,
   sharpness: 0,
+  detail: 0,
+  gradation: 0,
   blur: 0,
   opacity: 100,
   invert: false,
+  straighten: 0,
 }
 
 export const DEFAULT_FILTER: FilterSettings = {

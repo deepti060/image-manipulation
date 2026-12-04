@@ -8,7 +8,11 @@ export function useEditorShortcuts(
 ) {
   const selectedId = useEditorStore((s) => s.selectedId)
   const isCropping = useEditorStore((s) => s.isCropping)
+  const isMosaicMode = useEditorStore((s) => s.isMosaicMode)
+  const mosaicHasStrokes = useEditorStore((s) => s.mosaicHasStrokes)
   const setIsCropping = useEditorStore((s) => s.setIsCropping)
+  const triggerMosaicApply = useEditorStore((s) => s.triggerMosaicApply)
+  const triggerMosaicCancel = useEditorStore((s) => s.triggerMosaicCancel)
   const deleteSelected = useEditorStore((s) => s.deleteSelected)
   const undo = useEditorStore((s) => s.undo)
   const redo = useEditorStore((s) => s.redo)
@@ -44,7 +48,20 @@ export function useEditorShortcuts(
         }
       }
 
-      if ((event.key === 'Delete' || event.key === 'Backspace') && selectedId && !isCropping) {
+      if (isMosaicMode) {
+        if (event.key === 'Escape') {
+          event.preventDefault()
+          triggerMosaicCancel()
+          return
+        }
+        if (event.key === 'Enter' && mosaicHasStrokes) {
+          event.preventDefault()
+          triggerMosaicApply()
+          return
+        }
+      }
+
+      if ((event.key === 'Delete' || event.key === 'Backspace') && selectedId && !isCropping && !isMosaicMode) {
         event.preventDefault()
         deleteSelected(selectedId)
       } else if (mod && key === 'z') {
@@ -59,5 +76,18 @@ export function useEditorShortcuts(
 
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [fabricRef, selectedId, isCropping, setIsCropping, deleteSelected, undo, redo, onApplyCrop])
+  }, [
+    fabricRef,
+    selectedId,
+    isCropping,
+    isMosaicMode,
+    mosaicHasStrokes,
+    setIsCropping,
+    triggerMosaicApply,
+    triggerMosaicCancel,
+    deleteSelected,
+    undo,
+    redo,
+    onApplyCrop,
+  ])
 }
