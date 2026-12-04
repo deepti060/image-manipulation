@@ -12,6 +12,8 @@ import {
 } from 'fabric'
 import { getCropShapeSvgPath, isRectangularCropShape } from '@/lib/cropShapes'
 import { hasPendingAdjustments } from '@/lib/imageProcessing/adjustments'
+import { applyMosaicWithMask, generateMosaicCanvas } from '@/lib/imageProcessing/mosaic'
+import { loadHtmlImage } from '@/lib/imageProcessing/transforms'
 import { createFabricShape } from '@/lib/shapes'
 import { useEditorStore } from '@/store/editorStore'
 import type { CropRegion, ShapeObject, TextObject } from '@/types/editor'
@@ -37,7 +39,7 @@ function computeLayout(
   viewportH: number,
   zoom: number | 'fit',
 ): CanvasLayout {
-  const padding = 64
+  const padding = viewportW < 640 ? 20 : 64
   const availW = Math.max(120, viewportW - padding)
   const availH = Math.max(120, viewportH - padding)
   const fitScale = Math.min(availW / imgWidth, availH / imgHeight, 1)
@@ -79,20 +81,45 @@ export function CanvasStage({
   const zoom = useEditorStore((s) => s.zoom)
   const isComparing = useEditorStore((s) => s.isComparing)
 
+  const isMosaicMode = useEditorStore((s) => s.isMosaicMode)
+  const mosaicPattern = useEditorStore((s) => s.mosaicPattern)
+  const mosaicIntensity = useEditorStore((s) => s.mosaicIntensity)
+  const mosaicBrushMode = useEditorStore((s) => s.mosaicBrushMode)
+  const mosaicBrushSize = useEditorStore((s) => s.mosaicBrushSize)
+  const mosaicApplyTick = useEditorStore((s) => s.mosaicApplyTick)
+  const mosaicResetTick = useEditorStore((s) => s.mosaicResetTick)
+
   const setActiveTab = useEditorStore((s) => s.setActiveTab)
   const setSelectedId = useEditorStore((s) => s.setSelectedId)
   const setCropRegion = useEditorStore((s) => s.setCropRegion)
   const setZoom = useEditorStore((s) => s.setZoom)
   const setIsComparing = useEditorStore((s) => s.setIsComparing)
+  const setIsMosaicMode = useEditorStore((s) => s.setIsMosaicMode)
+  const setMosaicHasStrokes = useEditorStore((s) => s.setMosaicHasStrokes)
+  const commitState = useEditorStore((s) => s.commitState)
   const updateText = useEditorStore((s) => s.updateText)
   const updateShape = useEditorStore((s) => s.updateShape)
 
   const [viewportSize, setViewportSize] = useState({ width: 900, height: 600 })
   const [isDraggingFile, setIsDraggingFile] = useState(false)
   const [overlaySize, setOverlaySize] = useState({ width: 900, height: 600 })
+  const [imageBox, setImageBox] = useState({ left: 0, top: 0, width: 0, height: 0 })
+  const [mosaicCursor, setMosaicCursor] = useState<{ x: number; y: number; visible: boolean }>({
+    x: 0,
+    y: 0,
+    visible: false,
+  })
+  const [mosaicApplying, setMosaicApplying] = useState(false)
 
   const containerRef = useRef<HTMLDivElement | null>(null)
   const canvasElRef = useRef<HTMLCanvasElement | null>(null)
+  const mosaicOverlayRef = useRef<HTMLCanvasElement | null>(null)
+  const mosaicMaskCanvasRef = useRef<HTMLCanvasElement | null>(null)
+  const mosaicPatternCanvasRef = useRef<HTMLCanvasElement | null>(null)
+  const mosaicDrawingRef = useRef(false)
+  const mosaicApplyingRef = useRef(false)
+  const mosaicLastPtRef = useRef<{ x: number; y: number } | null>(null)
+  const lastHandledApplyTickRef = useRef(mosaicApplyTick)
   const cropRectRef = useRef<Rect | null>(null)
   const applyingRef = useRef(false)
   const cachedFabricImgRef = useRef<{ src: string; instance: FabricImage } | null>(null)
@@ -427,6 +454,7 @@ export function CanvasStage({
         canvas.clear()
         canvas.setDimensions({ width: viewportSize.width, height: viewportSize.height })
         setOverlaySize({ width: viewportSize.width, height: viewportSize.height })
+        setImageBox({ left: 0, top: 0, width: 0, height: 0 })
         cropRectRef.current = null
         cachedFabricImgRef.current = null
         canvas.requestRenderAll()
@@ -456,6 +484,12 @@ export function CanvasStage({
       )
       layoutRef.current = layout
       setOverlaySize({ width: layout.canvasWidth, height: layout.canvasHeight })
+      setImageBox({
+        left: layout.left,
+        top: layout.top,
+        width: layout.displayWidth,
+        height: layout.displayHeight,
+      })
 
       applyingRef.current = true
       canvas.setDimensions({ width: layout.canvasWidth, height: layout.canvasHeight })
@@ -486,10 +520,10 @@ export function CanvasStage({
           layout.scale,
           layout.left,
           layout.top,
-          !isCropping,
+          !isCropping && !isMosaicMode,
         )
         canvas.add(shapeNode)
-        if (!isCropping && sh.id === selectedIdRef.current) {
+        if (!isCropping && !isMosaicMode && sh.id === selectedIdRef.current) {
           canvas.setActiveObject(shapeNode)
         }
       })
@@ -518,9 +552,9 @@ export function CanvasStage({
             : undefined,
           originX: 'left',
           originY: 'top',
-          editable: !isCropping,
-          selectable: !isCropping,
-          evented: !isCropping,
+          editable: !isCropping && !isMosaicMode,
+          selectable: !isCropping && !isMosaicMode,
+          evented: !isCropping && !isMosaicMode,
           objectCaching: false,
           cornerStyle: 'circle',
           cornerSize: 9,
@@ -534,7 +568,7 @@ export function CanvasStage({
         textNode.data = { kind: 'text', id: item.id }
         canvas.add(textNode)
 
-        if (!isCropping && item.id === selectedIdRef.current) {
+        if (!isCropping && !isMosaicMode && item.id === selectedIdRef.current) {
           canvas.setActiveObject(textNode)
         }
       })
@@ -660,10 +694,219 @@ export function CanvasStage({
     viewportSize,
     zoom,
     isCropping,
+    isMosaicMode,
     cropShape,
     cropAspect,
     cropCornerRadius,
   ])
+
+  const redrawMosaicOverlay = useCallback(() => {
+    const overlay = mosaicOverlayRef.current
+    const mask = mosaicMaskCanvasRef.current
+    const patternCanvas = mosaicPatternCanvasRef.current
+    if (!overlay) return
+    if (mask && (overlay.width !== mask.width || overlay.height !== mask.height)) {
+      overlay.width = mask.width
+      overlay.height = mask.height
+    }
+    const ctx = overlay.getContext('2d')
+    if (!ctx) return
+    ctx.clearRect(0, 0, overlay.width, overlay.height)
+    if (!mask || !patternCanvas) return
+    ctx.save()
+    ctx.drawImage(patternCanvas, 0, 0, overlay.width, overlay.height)
+    ctx.globalCompositeOperation = 'destination-in'
+    ctx.drawImage(mask, 0, 0, overlay.width, overlay.height)
+    ctx.restore()
+  }, [])
+
+  // Reset mosaic mask when exiting mosaic mode or resetting
+  useEffect(() => {
+    if (!isMosaicMode || !image) {
+      mosaicMaskCanvasRef.current = null
+      mosaicPatternCanvasRef.current = null
+      mosaicDrawingRef.current = false
+      mosaicApplyingRef.current = false
+      mosaicLastPtRef.current = null
+      setMosaicApplying(false)
+      setMosaicCursor((prev) => (prev.visible ? { ...prev, visible: false } : prev))
+      redrawMosaicOverlay()
+      return
+    }
+    const maxSide = 1100
+    const scale = Math.min(1, maxSide / Math.max(image.width, image.height, 1))
+    const w = Math.max(1, Math.round(image.width * scale))
+    const h = Math.max(1, Math.round(image.height * scale))
+    if (
+      !mosaicMaskCanvasRef.current ||
+      mosaicMaskCanvasRef.current.width !== w ||
+      mosaicMaskCanvasRef.current.height !== h
+    ) {
+      const mask = document.createElement('canvas')
+      mask.width = w
+      mask.height = h
+      mosaicMaskCanvasRef.current = mask
+    } else {
+      const mCtx = mosaicMaskCanvasRef.current.getContext('2d')
+      mCtx?.clearRect(0, 0, w, h)
+    }
+    if (mosaicOverlayRef.current) {
+      mosaicOverlayRef.current.width = w
+      mosaicOverlayRef.current.height = h
+    }
+    redrawMosaicOverlay()
+  }, [isMosaicMode, mosaicResetTick, image, redrawMosaicOverlay])
+
+  // Regenerate mosaic preview pattern canvas when pattern, intensity, or image changes
+  useEffect(() => {
+    if (!isMosaicMode || !image) return
+    let cancelled = false
+    const activeSrc = previewSrc ?? image.src
+    void loadHtmlImage(activeSrc).then((imgEl) => {
+      if (cancelled) return
+      const maxSide = 1100
+      const scale = Math.min(1, maxSide / Math.max(image.width, image.height, 1))
+      const w = Math.max(1, Math.round(image.width * scale))
+      const h = Math.max(1, Math.round(image.height * scale))
+      mosaicPatternCanvasRef.current = generateMosaicCanvas(
+        imgEl,
+        w,
+        h,
+        mosaicPattern,
+        mosaicIntensity,
+      )
+      redrawMosaicOverlay()
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [isMosaicMode, image, previewSrc, mosaicPattern, mosaicIntensity, redrawMosaicOverlay])
+
+  // Apply mosaic mask to full-resolution image when Apply button is triggered
+  useEffect(() => {
+    if (mosaicApplyTick === lastHandledApplyTickRef.current) return
+    lastHandledApplyTickRef.current = mosaicApplyTick
+
+    const state = useEditorStore.getState()
+    const curImage = state.image
+    const mask = mosaicMaskCanvasRef.current
+    if (!state.isMosaicMode || !curImage || !mask || mosaicApplyingRef.current) return
+
+    mosaicApplyingRef.current = true
+    setMosaicApplying(true)
+    void applyMosaicWithMask(
+      curImage.src,
+      curImage.width,
+      curImage.height,
+      mask,
+      state.mosaicPattern,
+      state.mosaicIntensity,
+    )
+      .then((nextImage) => {
+        commitState({ image: nextImage })
+        setIsMosaicMode(false)
+      })
+      .finally(() => {
+        mosaicApplyingRef.current = false
+        setMosaicApplying(false)
+      })
+  }, [mosaicApplyTick, commitState, setIsMosaicMode])
+
+  const paintMosaicStroke = (
+    fromPt: { x: number; y: number },
+    toPt: { x: number; y: number },
+    displayWidth: number,
+  ) => {
+    const mask = mosaicMaskCanvasRef.current
+    if (!mask) return
+    const ctx = mask.getContext('2d')
+    if (!ctx) return
+
+    const diameter = Math.max(2, mosaicBrushSize * (mask.width / Math.max(1, displayWidth)))
+    ctx.save()
+    ctx.globalCompositeOperation = mosaicBrushMode === 'add' ? 'source-over' : 'destination-out'
+    ctx.strokeStyle = '#ffffff'
+    ctx.fillStyle = '#ffffff'
+    ctx.lineWidth = diameter
+    ctx.lineCap = 'round'
+    ctx.lineJoin = 'round'
+    ctx.beginPath()
+    ctx.moveTo(fromPt.x, fromPt.y)
+    ctx.lineTo(toPt.x, toPt.y)
+    ctx.stroke()
+    ctx.beginPath()
+    ctx.arc(toPt.x, toPt.y, diameter / 2, 0, Math.PI * 2)
+    ctx.fill()
+    ctx.restore()
+    redrawMosaicOverlay()
+  }
+
+  const getMosaicMaskPoint = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    const overlay = mosaicOverlayRef.current
+    const mask = mosaicMaskCanvasRef.current
+    if (!overlay || !mask) return null
+    const rect = overlay.getBoundingClientRect()
+    const x = ((e.clientX - rect.left) / Math.max(1, rect.width)) * mask.width
+    const y = ((e.clientY - rect.top) / Math.max(1, rect.height)) * mask.height
+    return {
+      x,
+      y,
+      localX: e.clientX - rect.left,
+      localY: e.clientY - rect.top,
+      rectWidth: rect.width,
+    }
+  }
+
+  const handleMosaicPointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (!isMosaicMode || mosaicApplying) return
+    e.currentTarget.setPointerCapture(e.pointerId)
+    const pt = getMosaicMaskPoint(e)
+    if (!pt) return
+    mosaicDrawingRef.current = true
+    mosaicLastPtRef.current = { x: pt.x, y: pt.y }
+    paintMosaicStroke({ x: pt.x, y: pt.y }, { x: pt.x, y: pt.y }, pt.rectWidth)
+    if (mosaicBrushMode === 'add') {
+      setMosaicHasStrokes(true)
+    }
+  }
+
+  const handleMosaicPointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (!isMosaicMode) return
+    const pt = getMosaicMaskPoint(e)
+    if (!pt) return
+    setMosaicCursor({ x: pt.localX, y: pt.localY, visible: true })
+    if (!mosaicDrawingRef.current) return
+    const prev = mosaicLastPtRef.current ?? { x: pt.x, y: pt.y }
+    paintMosaicStroke(prev, { x: pt.x, y: pt.y }, pt.rectWidth)
+    mosaicLastPtRef.current = { x: pt.x, y: pt.y }
+    if (mosaicBrushMode === 'add') {
+      setMosaicHasStrokes(true)
+    }
+  }
+
+  const handleMosaicPointerUp = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (!mosaicDrawingRef.current) return
+    mosaicDrawingRef.current = false
+    mosaicLastPtRef.current = null
+    if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+      e.currentTarget.releasePointerCapture(e.pointerId)
+    }
+    if (mosaicBrushMode === 'erase' && mosaicMaskCanvasRef.current) {
+      const mask = mosaicMaskCanvasRef.current
+      const ctx = mask.getContext('2d', { willReadFrequently: true })
+      if (ctx) {
+        const pixels = ctx.getImageData(0, 0, mask.width, mask.height).data
+        let hasAny = false
+        for (let i = 3; i < pixels.length; i += 16) {
+          if (pixels[i] > 0) {
+            hasAny = true
+            break
+          }
+        }
+        setMosaicHasStrokes(hasAny)
+      }
+    }
+  }
 
   // Sync external cropRegion changes (from numeric W/H inputs in CropPanel)
   useEffect(() => {
@@ -701,7 +944,7 @@ export function CanvasStage({
   // Sync programmatic selection changes
   useEffect(() => {
     const canvas = fabricRef.current
-    if (!canvas || applyingRef.current || isCropping) return
+    if (!canvas || applyingRef.current || isCropping || isMosaicMode) return
     const current = canvas.getActiveObject() as TaggedObject | undefined
     if (current?.data?.id === selectedId) return
 
@@ -716,7 +959,7 @@ export function CanvasStage({
     }
     canvas.requestRenderAll()
     applyingRef.current = false
-  }, [selectedId, isCropping])
+  }, [selectedId, isCropping, isMosaicMode])
 
   const handleDrop = (e: DragEvent<HTMLDivElement>) => {
     e.preventDefault()
@@ -746,7 +989,7 @@ export function CanvasStage({
       }}
       onDragLeave={() => setIsDraggingFile(false)}
       onDrop={handleDrop}
-      className="relative flex-1 overflow-auto bg-slate-100 dark:bg-[#0b0d12]"
+      className="relative min-h-0 min-w-0 flex-1 overflow-auto bg-slate-100 dark:bg-[#0b0d12]"
     >
       <div
         className="relative mx-auto"
@@ -779,11 +1022,63 @@ export function CanvasStage({
             />
           </svg>
         )}
+
+        {image && isMosaicMode && imageBox.width > 0 && (
+          <div
+            style={{
+              left: imageBox.left,
+              top: imageBox.top,
+              width: imageBox.width,
+              height: imageBox.height,
+            }}
+            className="absolute z-20 overflow-hidden"
+          >
+            <canvas
+              ref={mosaicOverlayRef}
+              onPointerDown={handleMosaicPointerDown}
+              onPointerMove={handleMosaicPointerMove}
+              onPointerUp={handleMosaicPointerUp}
+              onPointerCancel={handleMosaicPointerUp}
+              onPointerLeave={() => {
+                setMosaicCursor((prev) => (prev.visible ? { ...prev, visible: false } : prev))
+              }}
+              style={{ width: imageBox.width, height: imageBox.height }}
+              className="block touch-none cursor-none"
+            />
+            {mosaicCursor.visible && (
+              <div
+                style={{
+                  left: mosaicCursor.x,
+                  top: mosaicCursor.y,
+                  width: mosaicBrushSize,
+                  height: mosaicBrushSize,
+                }}
+                className={`pointer-events-none absolute -translate-x-1/2 -translate-y-1/2 rounded-full border-2 shadow-sm ${
+                  mosaicBrushMode === 'add'
+                    ? 'border-white ring-1 ring-indigo-600'
+                    : 'border-rose-400 ring-1 ring-slate-900/60'
+                }`}
+              />
+            )}
+          </div>
+        )}
       </div>
+
+      {image && isMosaicMode && (
+        <div className="pointer-events-none sticky bottom-14 left-0 right-0 z-10 flex justify-center px-4">
+          <div className="rounded-full border border-indigo-200 bg-white/95 px-3 py-1 text-[11px] font-medium text-slate-700 shadow-sm backdrop-blur-md dark:border-indigo-500/40 dark:bg-slate-900/95 dark:text-slate-200">
+            {mosaicApplying
+              ? 'Applying mosaic...'
+              : mosaicBrushMode === 'add'
+                ? 'Drag on the image to paint mosaic, then click Apply'
+                : 'Drag on the image to erase mosaic'}
+          </div>
+        </div>
+      )}
 
       {/* Bottom Floating Workspace Controls: Image Specs, Compare, Zoom */}
       {image && (
-        <div className="pointer-events-none sticky bottom-3 left-0 right-0 z-10 flex items-center justify-between px-4">
+        <div className="pointer-events-none sticky bottom-2.5 left-0 right-0 z-10 flex items-center justify-between px-2.5 sm:bottom-3 sm:px-4">
           <div className="pointer-events-auto hidden items-center gap-2 rounded-lg border border-slate-200/90 bg-white/90 px-2.5 py-1.5 text-[11px] font-medium text-slate-600 shadow-sm backdrop-blur-md dark:border-slate-800 dark:bg-slate-900/90 dark:text-slate-300 sm:flex">
             <span className="tabular-nums">
               {image.width} × {image.height} px

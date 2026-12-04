@@ -14,6 +14,7 @@ declare module 'lucide-react' {
   export const AlignRight: LucideIcon
   export const ArrowLeftRight: LucideIcon
   export const Bold: LucideIcon
+  export const Brush: LucideIcon
   export const Check: LucideIcon
   export const ChevronDown: LucideIcon
   export const ChevronLeft: LucideIcon
@@ -23,11 +24,13 @@ declare module 'lucide-react' {
   export const Crop: LucideIcon
   export const Diamond: LucideIcon
   export const Download: LucideIcon
+  export const Eraser: LucideIcon
   export const Eye: LucideIcon
   export const FlaskConical: LucideIcon
   export const FlipHorizontal2: LucideIcon
   export const FlipVertical2: LucideIcon
   export const Frame: LucideIcon
+  export const Grid3x3: LucideIcon
   export const Heart: LucideIcon
   export const Hexagon: LucideIcon
   export const Image: LucideIcon
@@ -37,6 +40,7 @@ declare module 'lucide-react' {
   export const Minus: LucideIcon
   export const Monitor: LucideIcon
   export const Moon: LucideIcon
+  export const Paintbrush: LucideIcon
   export const Palette: LucideIcon
   export const Pentagon: LucideIcon
   export const Plus: LucideIcon

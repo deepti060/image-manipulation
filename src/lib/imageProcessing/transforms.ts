@@ -77,6 +77,52 @@ export async function rotateImageDataUrl(
   return { src: offscreen.toDataURL('image/png'), width: nextW, height: nextH }
 }
 
+export function drawStraightenedImage(
+  ctx: CanvasRenderingContext2D,
+  sourceImg: HTMLImageElement | HTMLCanvasElement,
+  width: number,
+  height: number,
+  degrees: number,
+) {
+  if (Math.abs(degrees) < 0.01) {
+    ctx.drawImage(sourceImg, 0, 0, width, height)
+    return
+  }
+
+  const rad = (degrees * Math.PI) / 180
+  const absCos = Math.abs(Math.cos(rad))
+  const absSin = Math.abs(Math.sin(rad))
+  const fillScale = Math.max(
+    absCos + (height / Math.max(1, width)) * absSin,
+    (width / Math.max(1, height)) * absSin + absCos,
+  )
+
+  ctx.save()
+  ctx.translate(width / 2, height / 2)
+  ctx.rotate(rad)
+  ctx.scale(fillScale, fillScale)
+  ctx.imageSmoothingEnabled = true
+  ctx.imageSmoothingQuality = 'high'
+  ctx.drawImage(sourceImg, -width / 2, -height / 2, width, height)
+  ctx.restore()
+}
+
+export async function straightenImageDataUrl(
+  src: string,
+  width: number,
+  height: number,
+  degrees: number,
+): Promise<{ src: string; width: number; height: number }> {
+  const imgEl = await loadHtmlImage(src)
+  const offscreen = document.createElement('canvas')
+  offscreen.width = width
+  offscreen.height = height
+  const ctx = offscreen.getContext('2d')
+  if (!ctx) return { src, width, height }
+  drawStraightenedImage(ctx, imgEl, width, height, degrees)
+  return { src: offscreen.toDataURL('image/png'), width, height }
+}
+
 export async function flipImageDataUrl(
   src: string,
   width: number,

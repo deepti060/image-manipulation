@@ -5,13 +5,17 @@ import {
   Check,
   ChevronDown,
   ChevronUp,
+  FlipHorizontal2,
+  FlipVertical2,
   Lock,
   Monitor,
+  RotateCcw,
+  RotateCw,
   Smartphone,
   Unlock,
   X,
 } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import {
   CROP_ASPECT_PRESETS,
   CROP_SHAPE_OPTIONS,
@@ -20,7 +24,12 @@ import {
   SOCIAL_CROP_PRESETS,
 } from '@/lib/cropShapes'
 import { cropImageByShape } from '@/lib/imageProcessing/crop'
-import { resizeImageDataUrl } from '@/lib/imageProcessing/transforms'
+import {
+  flipImageDataUrl,
+  resizeImageDataUrl,
+  rotateImageDataUrl,
+  straightenImageDataUrl,
+} from '@/lib/imageProcessing/transforms'
 import { useEditorStore } from '@/store/editorStore'
 import type { CropShapeType, CropTargetSize } from '@/types/editor'
 import { RangeSlider } from '../ui/RangeSlider'
@@ -127,6 +136,7 @@ export function CropPanel() {
   const image = useEditorStore((s) => s.image)
   const texts = useEditorStore((s) => s.texts)
   const shapes = useEditorStore((s) => s.shapes)
+  const adjustments = useEditorStore((s) => s.adjustments)
   const isCropping = useEditorStore((s) => s.isCropping)
   const cropShape = useEditorStore((s) => s.cropShape)
   const cropAspect = useEditorStore((s) => s.cropAspect)
@@ -134,6 +144,7 @@ export function CropPanel() {
   const cropRegion = useEditorStore((s) => s.cropRegion)
   const cropTargetSize = useEditorStore((s) => s.cropTargetSize)
 
+  const setAdjustments = useEditorStore((s) => s.setAdjustments)
   const setIsCropping = useEditorStore((s) => s.setIsCropping)
   const setCropShape = useEditorStore((s) => s.setCropShape)
   const setCropAspect = useEditorStore((s) => s.setCropAspect)
@@ -142,22 +153,75 @@ export function CropPanel() {
   const setCropTargetSize = useEditorStore((s) => s.setCropTargetSize)
   const commitState = useEditorStore((s) => s.commitState)
 
-  const [resizeWidth, setResizeWidth] = useState(image?.width ?? 0)
-  const [resizeHeight, setResizeHeight] = useState(image?.height ?? 0)
-  const [lockAspect, setLockAspect] = useState(true)
+  const [resizeWidth, setResizeWidth] = useState<number | ''>('')
+  const [resizeHeight, setResizeHeight] = useState<number | ''>('')
+  const [lockAspect, setLockAspect] = useState(false)
+  const [resizeHint, setResizeHint] = useState<string | null>(null)
+  const [showRotateFlip, setShowRotateFlip] = useState(true)
   const [showSocialSizes, setShowSocialSizes] = useState(true)
   const [busy, setBusy] = useState(false)
+  const resizeWidthInputRef = useRef<HTMLInputElement | null>(null)
 
   useEffect(() => {
     if (image) {
-      setResizeWidth(image.width)
-      setResizeHeight(image.height)
+      setResizeWidth('')
+      setResizeHeight('')
+      setResizeHint(null)
     }
   }, [image])
 
   if (!image) return null
 
   const aspectLockedByShape = isAspectLockedCropShape(cropShape)
+
+  const handleRotateQuick = async (degrees: 90 | -90) => {
+    if (busy) return
+    setBusy(true)
+    try {
+      setIsCropping(false)
+      const next = await rotateImageDataUrl(image.src, image.width, image.height, degrees)
+      commitState({ image: next })
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const handleFlipQuick = async (direction: 'horizontal' | 'vertical') => {
+    if (busy) return
+    setBusy(true)
+    try {
+      setIsCropping(false)
+      const next = await flipImageDataUrl(image.src, image.width, image.height, direction)
+      commitState({ image: next })
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const handleApplyStraighten = async () => {
+    if (busy || adjustments.straighten === 0) return
+    setBusy(true)
+    try {
+      setIsCropping(false)
+      const next = await straightenImageDataUrl(
+        image.src,
+        image.width,
+        image.height,
+        adjustments.straighten,
+      )
+      commitState({
+        image: next,
+        adjustments: { ...adjustments, straighten: 0 },
+      })
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const straighten = adjustments.straighten
+  const straightenPct = ((straighten + 45) / 90) * 100
+  const fillLeft = Math.min(50, straightenPct)
+  const fillRight = Math.max(50, straightenPct)
 
   const handleApplyCrop = async () => {
     if (!cropRegion || busy) return
@@ -237,32 +301,69 @@ export function CropPanel() {
     setCropTargetSize(preset)
   }
 
-  const handleResizeWidth = (val: number) => {
-    const nextW = Math.max(1, val)
+  const handleResizeWidthInput = (raw: string) => {
+    setResizeHint(null)
+    if (raw === '') {
+      setResizeWidth('')
+      return
+    }
+    const parsed = Number(raw)
+    if (Number.isNaN(parsed)) return
+    const nextW = Math.min(8000, Math.max(0, Math.round(parsed)))
     setResizeWidth(nextW)
-    if (lockAspect && image.width > 0) {
+    if (lockAspect && nextW > 0 && image.width > 0) {
       setResizeHeight(Math.max(1, Math.round((nextW / image.width) * image.height)))
     }
   }
 
-  const handleResizeHeight = (val: number) => {
-    const nextH = Math.max(1, val)
+  const handleResizeHeightInput = (raw: string) => {
+    setResizeHint(null)
+    if (raw === '') {
+      setResizeHeight('')
+      return
+    }
+    const parsed = Number(raw)
+    if (Number.isNaN(parsed)) return
+    const nextH = Math.min(8000, Math.max(0, Math.round(parsed)))
     setResizeHeight(nextH)
-    if (lockAspect && image.height > 0) {
+    if (lockAspect && nextH > 0 && image.height > 0) {
       setResizeWidth(Math.max(1, Math.round((nextH / image.height) * image.width)))
     }
   }
 
   const handleApplyResize = async () => {
-    const targetW = Math.min(8000, Math.max(1, Math.round(resizeWidth)))
-    const targetH = Math.min(8000, Math.max(1, Math.round(resizeHeight)))
-    if (targetW === image.width && targetH === image.height) return
+    const hasW = typeof resizeWidth === 'number' && resizeWidth >= 1
+    const hasH = typeof resizeHeight === 'number' && resizeHeight >= 1
+    if (!hasW && !hasH) {
+      setResizeHint('Enter a width or height, or pick a preset above.')
+      resizeWidthInputRef.current?.focus()
+      return
+    }
+
+    let targetW = hasW ? Math.min(8000, Math.max(1, Math.round(resizeWidth))) : image.width
+    let targetH = hasH ? Math.min(8000, Math.max(1, Math.round(resizeHeight))) : image.height
+    if (lockAspect) {
+      if (hasW && !hasH && image.width > 0) {
+        targetH = Math.max(1, Math.round((targetW / image.width) * image.height))
+      } else if (hasH && !hasW && image.height > 0) {
+        targetW = Math.max(1, Math.round((targetH / image.height) * image.width))
+      }
+    }
+
+    if (targetW === image.width && targetH === image.height) {
+      setResizeHint('Dimensions match current size. Enter a different size.')
+      resizeWidthInputRef.current?.focus()
+      return
+    }
+    setResizeHint(null)
     setIsCropping(false)
     setBusy(true)
     try {
       const resized = await resizeImageDataUrl(image.src, targetW, targetH)
       const scaleX = targetW / image.width
       const scaleY = targetH / image.height
+      setResizeWidth('')
+      setResizeHeight('')
       commitState({
         image: resized,
         texts: texts.map((t) => ({
@@ -287,8 +388,185 @@ export function CropPanel() {
 
   return (
     <div className="flex flex-col gap-5">
+      {/* Rotate & Flip */}
+      <section className="flex flex-col gap-3 rounded-xl border border-slate-200 bg-slate-50/70 p-3 dark:border-slate-800 dark:bg-slate-800/40">
+        <button
+          type="button"
+          onClick={() => setShowRotateFlip((v) => !v)}
+          className="flex w-full cursor-pointer items-center justify-between text-xs font-semibold text-slate-800 dark:text-slate-100"
+        >
+          <span className="flex items-center gap-2">
+            <RotateCw className="h-3.5 w-3.5 text-indigo-600 dark:text-indigo-400" />
+            <span>Rotate &amp; Flip</span>
+          </span>
+          {showRotateFlip ? (
+            <ChevronUp className="h-3.5 w-3.5 text-slate-400" />
+          ) : (
+            <ChevronDown className="h-3.5 w-3.5 text-slate-400" />
+          )}
+        </button>
+
+        {showRotateFlip && (
+          <div className="flex flex-col gap-3.5">
+            <div className="grid grid-cols-4 gap-1.5">
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => handleRotateQuick(90)}
+                title="Rotate Right 90°"
+                aria-label="Rotate Right 90 degrees"
+                className="flex h-8 cursor-pointer items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-700 transition hover:border-slate-300 hover:bg-slate-50 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+              >
+                <RotateCw className="h-3.5 w-3.5" />
+              </button>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => handleRotateQuick(-90)}
+                title="Rotate Left 90°"
+                aria-label="Rotate Left 90 degrees"
+                className="flex h-8 cursor-pointer items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-700 transition hover:border-slate-300 hover:bg-slate-50 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+              >
+                <RotateCcw className="h-3.5 w-3.5" />
+              </button>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => handleFlipQuick('vertical')}
+                title="Flip Vertical"
+                aria-label="Flip Vertical"
+                className="flex h-8 cursor-pointer items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-700 transition hover:border-slate-300 hover:bg-slate-50 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+              >
+                <FlipVertical2 className="h-3.5 w-3.5" />
+              </button>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => handleFlipQuick('horizontal')}
+                title="Flip Horizontal"
+                aria-label="Flip Horizontal"
+                className="flex h-8 cursor-pointer items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-700 transition hover:border-slate-300 hover:bg-slate-50 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+              >
+                <FlipHorizontal2 className="h-3.5 w-3.5" />
+              </button>
+            </div>
+
+            {/* Straighten Scale */}
+            <div className="flex flex-col gap-1.5">
+              <div className="flex items-center justify-between text-xs">
+                <label
+                  htmlFor="crop-straighten"
+                  className="font-medium text-slate-700 dark:text-slate-200"
+                >
+                  Straighten
+                </label>
+                <div className="flex items-center gap-1.5">
+                  {straighten !== 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setAdjustments({ straighten: 0 })}
+                      title="Reset Straighten"
+                      aria-label="Reset Straighten"
+                      className="flex h-4 w-4 cursor-pointer items-center justify-center rounded text-slate-400 transition hover:bg-slate-200 hover:text-slate-700 dark:hover:bg-slate-700 dark:hover:text-slate-200"
+                    >
+                      <RotateCcw className="h-3 w-3" />
+                    </button>
+                  )}
+                  <span
+                    onDoubleClick={() => setAdjustments({ straighten: 0 })}
+                    title="Double-click to reset"
+                    className={`min-w-[32px] text-right text-[11px] tabular-nums ${
+                      straighten !== 0
+                        ? 'font-semibold text-indigo-600 dark:text-indigo-400'
+                        : 'font-medium text-slate-500 dark:text-slate-400'
+                    }`}
+                  >
+                    {straighten > 0 ? `+${straighten}` : straighten}°
+                  </span>
+                </div>
+              </div>
+
+              {/* Tick scale labels (-45, -20, 0, 20, 45) */}
+              <div className="relative h-4 select-none text-[10px] font-medium tabular-nums text-slate-400 dark:text-slate-500">
+                {[
+                  { label: '-45', pct: 0, align: 'left-0 translate-x-0' },
+                  { label: '-20', pct: 27.78, align: '-translate-x-1/2' },
+                  { label: '0', pct: 50, align: '-translate-x-1/2' },
+                  { label: '20', pct: 72.22, align: '-translate-x-1/2' },
+                  { label: '45', pct: 100, align: '-translate-x-full' },
+                ].map((tick) => (
+                  <span
+                    key={tick.label}
+                    style={{ left: `${tick.pct}%` }}
+                    className={`absolute top-0 ${tick.align} ${
+                      tick.label === '0' && straighten === 0
+                        ? 'font-semibold text-slate-600 dark:text-slate-300'
+                        : ''
+                    }`}
+                  >
+                    {tick.label}
+                  </span>
+                ))}
+              </div>
+
+              {/* Tick marks + centered range slider */}
+              <div className="relative flex flex-col">
+                <div className="relative mb-1 h-1.5 w-full">
+                  {[0, 27.78, 50, 72.22, 100].map((pct) => (
+                    <span
+                      key={pct}
+                      style={{ left: `${pct}%` }}
+                      className={`absolute bottom-0 w-px -translate-x-1/2 bg-slate-300 dark:bg-slate-600 ${
+                        pct === 50 ? 'h-2' : 'h-1.5'
+                      }`}
+                    />
+                  ))}
+                </div>
+
+                <input
+                  id="crop-straighten"
+                  type="range"
+                  min={-45}
+                  max={45}
+                  step={1}
+                  value={straighten}
+                  onChange={(e) => setAdjustments({ straighten: Number(e.target.value) })}
+                  onDoubleClick={() => setAdjustments({ straighten: 0 })}
+                  style={{
+                    background: `linear-gradient(to right, var(--slider-track, #cbd5e1) 0%, var(--slider-track, #cbd5e1) ${fillLeft}%, #6366f1 ${fillLeft}%, #6366f1 ${fillRight}%, var(--slider-track, #cbd5e1) ${fillRight}%, var(--slider-track, #cbd5e1) 100%)`,
+                  }}
+                  className="editor-range h-1.5 w-full cursor-pointer appearance-none rounded-full"
+                />
+              </div>
+
+              {straighten !== 0 && (
+                <div className="mt-1 grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={handleApplyStraighten}
+                    className="flex cursor-pointer items-center justify-center gap-1 rounded-lg bg-indigo-600 px-2.5 py-1.5 text-[11px] font-semibold text-white transition hover:bg-indigo-700 disabled:opacity-60"
+                  >
+                    <Check className="h-3 w-3" />
+                    Apply
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setAdjustments({ straighten: 0 })}
+                    className="flex cursor-pointer items-center justify-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-slate-700 transition hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+                  >
+                    <X className="h-3 w-3" />
+                    Reset
+                  </button>
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+      </section>
+
       {/* Crop Shapes */}
-      <section className="flex flex-col gap-2.5">
+      <section className="flex flex-col gap-2.5 border-t border-slate-200 pt-4 dark:border-slate-800">
         <div className="flex items-center justify-between">
           <h2 className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
             Crop Shape
@@ -510,13 +788,15 @@ export function CropPanel() {
               Width
             </label>
             <input
+              ref={resizeWidthInputRef}
               id="resize-w"
               type="number"
               min={1}
               max={8000}
-              value={resizeWidth || ''}
-              onChange={(e) => handleResizeWidth(Number(e.target.value) || 1)}
-              className="h-8 w-full rounded-lg border border-slate-200 bg-white px-2.5 text-xs text-slate-900 focus:border-indigo-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+              placeholder={String(image.width)}
+              value={resizeWidth}
+              onChange={(e) => handleResizeWidthInput(e.target.value)}
+              className="h-8 w-full rounded-lg border border-slate-200 bg-white px-2.5 text-xs text-slate-900 placeholder:text-slate-400 focus:border-indigo-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:placeholder:text-slate-500"
             />
           </div>
 
@@ -543,24 +823,37 @@ export function CropPanel() {
               type="number"
               min={1}
               max={8000}
-              value={resizeHeight || ''}
-              onChange={(e) => handleResizeHeight(Number(e.target.value) || 1)}
-              className="h-8 w-full rounded-lg border border-slate-200 bg-white px-2.5 text-xs text-slate-900 focus:border-indigo-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+              placeholder={String(image.height)}
+              value={resizeHeight}
+              onChange={(e) => handleResizeHeightInput(e.target.value)}
+              className="h-8 w-full rounded-lg border border-slate-200 bg-white px-2.5 text-xs text-slate-900 placeholder:text-slate-400 focus:border-indigo-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:placeholder:text-slate-500"
             />
           </div>
         </div>
 
         <div className="grid grid-cols-4 gap-1.5">
           {[
-            { label: '50%', w: Math.round(image.width * 0.5) },
-            { label: '75%', w: Math.round(image.width * 0.75) },
-            { label: '1080px', w: 1080 },
-            { label: '1920px', w: 1920 },
+            { label: '50%', w: Math.round(image.width * 0.5), h: Math.round(image.height * 0.5) },
+            { label: '75%', w: Math.round(image.width * 0.75), h: Math.round(image.height * 0.75) },
+            {
+              label: '1080px',
+              w: 1080,
+              h: image.width > 0 ? Math.max(1, Math.round((1080 / image.width) * image.height)) : image.height,
+            },
+            {
+              label: '1920px',
+              w: 1920,
+              h: image.width > 0 ? Math.max(1, Math.round((1920 / image.width) * image.height)) : image.height,
+            },
           ].map((preset) => (
             <button
               key={preset.label}
               type="button"
-              onClick={() => handleResizeWidth(preset.w)}
+              onClick={() => {
+                setResizeWidth(preset.w)
+                setResizeHeight(preset.h)
+                setResizeHint(null)
+              }}
               className="cursor-pointer rounded-md border border-slate-200 bg-white py-1.5 text-[11px] font-medium text-slate-600 transition hover:bg-slate-50 dark:border-slate-800 dark:bg-slate-800/60 dark:text-slate-300 dark:hover:bg-slate-800"
             >
               {preset.label}
@@ -568,13 +861,19 @@ export function CropPanel() {
           ))}
         </div>
 
+        {resizeHint && (
+          <p className="text-[11px] font-medium text-amber-600 dark:text-amber-400">
+            {resizeHint}
+          </p>
+        )}
+
         <button
           type="button"
-          disabled={busy || (resizeWidth === image.width && resizeHeight === image.height)}
+          disabled={busy}
           onClick={handleApplyResize}
-          className="w-full cursor-pointer rounded-lg border border-slate-200 bg-slate-900 px-3 py-2 text-xs font-semibold text-white transition hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-40 dark:border-slate-700 dark:bg-slate-700 dark:hover:bg-slate-600"
+          className="w-full cursor-pointer rounded-lg bg-indigo-600 px-3 py-2 text-xs font-semibold text-white shadow-xs transition hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-50"
         >
-          Apply Resize
+          {busy ? 'Resizing...' : 'Apply Resize'}
         </button>
       </section>
     </div>

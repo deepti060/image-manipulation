@@ -36,6 +36,7 @@ export function EditorHeader({
   const history = useEditorStore((s) => s.history)
   const future = useEditorStore((s) => s.future)
   const setIsCropping = useEditorStore((s) => s.setIsCropping)
+  const setIsMosaicMode = useEditorStore((s) => s.setIsMosaicMode)
   const commitState = useEditorStore((s) => s.commitState)
   const undo = useEditorStore((s) => s.undo)
   const redo = useEditorStore((s) => s.redo)
@@ -43,6 +44,7 @@ export function EditorHeader({
   const handleRotate = async (degrees: 90 | -90) => {
     if (!image) return
     setIsCropping(false)
+    setIsMosaicMode(false)
     const next = await rotateImageDataUrl(image.src, image.width, image.height, degrees)
     commitState({ image: next })
   }
@@ -50,6 +52,7 @@ export function EditorHeader({
   const handleFlip = async (direction: 'horizontal' | 'vertical') => {
     if (!image) return
     setIsCropping(false)
+    setIsMosaicMode(false)
     const next = await flipImageDataUrl(image.src, image.width, image.height, direction)
     commitState({ image: next })
   }
