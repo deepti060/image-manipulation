@@ -1,97 +1,91 @@
 import { create } from 'zustand'
+import { isAspectLockedCropShape } from '@/lib/cropShapes'
+import {
+  DEFAULT_ADJUSTMENTS,
+  DEFAULT_FILTER,
+  DEFAULT_FRAME,
+  type CropRegion,
+  type CropShapeType,
+  type CropTargetSize,
+  type EditorSnapshot,
+  type EditorTab,
+  type FilterSettings,
+  type FrameSettings,
+  type ImageAdjustments,
+  type ImageState,
+  type ShapeObject,
+  type ShapeType,
+  type StrokeStyle,
+  type TextAlign,
+  type TextObject,
+} from '@/types/editor'
 
-export type TextAlign = 'left' | 'center' | 'right'
-
-export type ShapeType =
-  | 'rectangle'
-  | 'rounded-rectangle'
-  | 'circle'
-  | 'ellipse'
-  | 'triangle'
-  | 'diamond'
-  | 'pentagon'
-  | 'hexagon'
-  | 'octagon'
-  | 'star'
-  | 'heart'
-  | 'cross'
-  | 'plus'
-  | 'arrow'
-  | 'left-arrow'
-  | 'right-arrow'
-  | 'up-arrow'
-  | 'down-arrow'
-  | 'chevron'
-  | 'cloud'
-  | 'lightning'
-  | 'shield'
-  | 'house'
-  | 'tag'
-  | 'bookmark'
-  | 'trapezoid'
-  | 'parallelogram'
-  | 'ring'
-  | 'burst'
-  | 'line'
-
-export type StrokeStyle = 'solid' | 'dashed' | 'dotted'
-
-export type TextObject = {
-  id: string
-  x: number
-  y: number
-  width: number
-  rotation: number
-  text: string
-  fontSize: number
-  fontFamily: string
-  fontWeight: 'normal' | 'bold'
-  fontStyle: 'normal' | 'italic'
-  underline: boolean
-  textAlign: TextAlign
-  fill: string
+export type {
+  CropRegion,
+  CropShapeType,
+  CropTargetSize,
+  EditorSnapshot,
+  EditorTab,
+  FilterSettings,
+  FrameSettings,
+  ImageAdjustments,
+  ImageState,
+  ShapeObject,
+  ShapeType,
+  StrokeStyle,
+  TextAlign,
+  TextObject,
 }
-
-export type ShapeObject = {
-  id: string
-  type: ShapeType
-  x: number
-  y: number
-  width: number
-  height: number
-  rotation: number
-  fill: string
-  stroke: string
-  strokeWidth: number
-  strokeStyle: StrokeStyle
-}
-
-export type ImageState = {
-  src: string
-  width: number
-  height: number
-}
-
-export type EditorSnapshot = {
-  image: ImageState | null
-  texts: TextObject[]
-  shapes: ShapeObject[]
-}
-
-export type EditorTab = 'image' | 'text' | 'shape'
 
 type EditorStore = {
   image: ImageState | null
   texts: TextObject[]
   shapes: ShapeObject[]
+  adjustments: ImageAdjustments
+  filter: FilterSettings
+  frame: FrameSettings
   selectedId: string | null
   activeTab: EditorTab
+  zoom: number | 'fit'
+  isComparing: boolean
+
+  // Crop state
+  isCropping: boolean
+  cropShape: CropShapeType
+  cropAspect: number | null
+  cropCornerRadius: number
+  cropRegion: CropRegion | null
+  cropTargetSize: CropTargetSize | null
+
+  // History
   history: EditorSnapshot[]
   future: EditorSnapshot[]
+
+  // Actions
   setActiveTab: (tab: EditorTab) => void
   setSelectedId: (id: string | null) => void
+  setZoom: (zoom: number | 'fit') => void
+  setIsComparing: (comparing: boolean) => void
   loadImage: (image: ImageState, pushHistory?: boolean) => void
   commitState: (next: Partial<EditorSnapshot>) => void
+  pushHistorySnapshot: (snapshot: EditorSnapshot) => void
+
+  setAdjustments: (
+    updater: Partial<ImageAdjustments> | ((prev: ImageAdjustments) => ImageAdjustments),
+  ) => void
+  resetAdjustments: () => void
+  setFilter: (updater: Partial<FilterSettings> | ((prev: FilterSettings) => FilterSettings)) => void
+  resetFilter: () => void
+  setFrame: (updater: Partial<FrameSettings> | ((prev: FrameSettings) => FrameSettings)) => void
+  resetFrame: () => void
+
+  setIsCropping: (cropping: boolean) => void
+  setCropShape: (shape: CropShapeType) => void
+  setCropAspect: (aspect: number | null) => void
+  setCropCornerRadius: (radius: number) => void
+  setCropRegion: (region: CropRegion | null) => void
+  setCropTargetSize: (target: CropTargetSize | null) => void
+
   addText: (text: TextObject) => void
   updateText: (id: string, updates: Partial<TextObject>, recordHistory?: boolean) => void
   addShape: (shape: ShapeObject) => void
@@ -101,39 +95,79 @@ type EditorStore = {
   redo: () => void
 }
 
+function makeSnapshot(state: EditorStore): EditorSnapshot {
+  return {
+    image: state.image,
+    texts: state.texts,
+    shapes: state.shapes,
+    adjustments: { ...state.adjustments },
+    filter: { ...state.filter },
+    frame: { ...state.frame },
+  }
+}
+
 export const useEditorStore = create<EditorStore>((set, get) => ({
   image: null,
   texts: [],
   shapes: [],
+  adjustments: { ...DEFAULT_ADJUSTMENTS },
+  filter: { ...DEFAULT_FILTER },
+  frame: { ...DEFAULT_FRAME },
   selectedId: null,
-  activeTab: 'image',
+  activeTab: 'crop',
+  zoom: 'fit',
+  isComparing: false,
+
+  isCropping: false,
+  cropShape: 'freeform',
+  cropAspect: null,
+  cropCornerRadius: 16,
+  cropRegion: null,
+  cropTargetSize: null,
+
   history: [],
   future: [],
 
-  setActiveTab: (activeTab) => set({ activeTab }),
+  setActiveTab: (activeTab) =>
+    set((state) => ({
+      activeTab,
+      isCropping: activeTab === 'crop' ? state.isCropping : false,
+    })),
 
   setSelectedId: (selectedId) => set({ selectedId }),
 
+  setZoom: (zoom) =>
+    set({
+      zoom: zoom === 'fit' ? 'fit' : Math.min(3, Math.max(0.15, Number(zoom.toFixed(2)))),
+    }),
+
+  setIsComparing: (isComparing) => set({ isComparing }),
+
   loadImage: (image, pushHistory = false) =>
     set((state) => {
+      const base = {
+        image,
+        texts: [],
+        shapes: [],
+        adjustments: { ...DEFAULT_ADJUSTMENTS },
+        filter: { ...DEFAULT_FILTER },
+        frame: { ...DEFAULT_FRAME },
+        selectedId: null,
+        isCropping: false,
+        cropRegion: null,
+        cropTargetSize: null,
+        zoom: 'fit' as const,
+        isComparing: false,
+      }
       if (pushHistory && state.image) {
         return {
-          image,
-          texts: [],
-          shapes: [],
-          selectedId: null,
-          history: [
-            ...state.history,
-            { image: state.image, texts: state.texts, shapes: state.shapes },
-          ],
+          ...base,
+          history: [...state.history.slice(-29), makeSnapshot(state)],
           future: [],
         }
       }
       return {
-        image,
-        texts: [],
-        shapes: [],
-        selectedId: null,
+        ...base,
         history: [],
         future: [],
       }
@@ -144,21 +178,79 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
       image: next.image !== undefined ? next.image : state.image,
       texts: next.texts !== undefined ? next.texts : state.texts,
       shapes: next.shapes !== undefined ? next.shapes : state.shapes,
-      history: [
-        ...state.history,
-        { image: state.image, texts: state.texts, shapes: state.shapes },
-      ],
+      adjustments: next.adjustments !== undefined ? next.adjustments : state.adjustments,
+      filter: next.filter !== undefined ? next.filter : state.filter,
+      frame: next.frame !== undefined ? next.frame : state.frame,
+      history: [...state.history.slice(-29), makeSnapshot(state)],
       future: [],
     })),
+
+  pushHistorySnapshot: (snapshot) =>
+    set((state) => ({
+      history: [...state.history.slice(-29), snapshot],
+      future: [],
+    })),
+
+  setAdjustments: (updater) =>
+    set((state) => ({
+      adjustments:
+        typeof updater === 'function'
+          ? updater(state.adjustments)
+          : { ...state.adjustments, ...updater },
+    })),
+
+  resetAdjustments: () => set({ adjustments: { ...DEFAULT_ADJUSTMENTS } }),
+
+  setFilter: (updater) =>
+    set((state) => ({
+      filter:
+        typeof updater === 'function' ? updater(state.filter) : { ...state.filter, ...updater },
+    })),
+
+  resetFilter: () => set({ filter: { ...DEFAULT_FILTER } }),
+
+  setFrame: (updater) =>
+    set((state) => ({
+      frame: typeof updater === 'function' ? updater(state.frame) : { ...state.frame, ...updater },
+    })),
+
+  resetFrame: () => set({ frame: { ...DEFAULT_FRAME } }),
+
+  setIsCropping: (isCropping) =>
+    set((state) => ({
+      isCropping,
+      cropRegion: isCropping ? state.cropRegion : null,
+      cropTargetSize: isCropping ? state.cropTargetSize : null,
+    })),
+
+  setCropShape: (cropShape) =>
+    set((state) => ({
+      cropShape,
+      cropTargetSize: null,
+      cropAspect: isAspectLockedCropShape(cropShape)
+        ? 1
+        : cropShape === 'freeform'
+          ? null
+          : state.cropAspect,
+    })),
+
+  setCropAspect: (cropAspect) => set({ cropAspect, cropTargetSize: null }),
+  setCropCornerRadius: (cropCornerRadius) => set({ cropCornerRadius }),
+  setCropRegion: (cropRegion) => set({ cropRegion }),
+  setCropTargetSize: (cropTargetSize) =>
+    set({
+      cropTargetSize,
+      cropShape: 'rectangle',
+      cropAspect: cropTargetSize ? cropTargetSize.width / cropTargetSize.height : null,
+      isCropping: true,
+    }),
 
   addText: (text) =>
     set((state) => ({
       texts: [...state.texts, text],
       selectedId: text.id,
-      history: [
-        ...state.history,
-        { image: state.image, texts: state.texts, shapes: state.shapes },
-      ],
+      isCropping: false,
+      history: [...state.history.slice(-29), makeSnapshot(state)],
       future: [],
     })),
 
@@ -171,10 +263,7 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
       if (!recordHistory) return { texts: nextTexts }
       return {
         texts: nextTexts,
-        history: [
-          ...state.history,
-          { image: state.image, texts: state.texts, shapes: state.shapes },
-        ],
+        history: [...state.history.slice(-29), makeSnapshot(state)],
         future: [],
       }
     }),
@@ -183,10 +272,8 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
     set((state) => ({
       shapes: [...state.shapes, shape],
       selectedId: shape.id,
-      history: [
-        ...state.history,
-        { image: state.image, texts: state.texts, shapes: state.shapes },
-      ],
+      isCropping: false,
+      history: [...state.history.slice(-29), makeSnapshot(state)],
       future: [],
     })),
 
@@ -199,10 +286,7 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
       if (!recordHistory) return { shapes: nextShapes }
       return {
         shapes: nextShapes,
-        history: [
-          ...state.history,
-          { image: state.image, texts: state.texts, shapes: state.shapes },
-        ],
+        history: [...state.history.slice(-29), makeSnapshot(state)],
         future: [],
       }
     }),
@@ -218,10 +302,7 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
         texts: nextTexts,
         shapes: nextShapes,
         selectedId: state.selectedId === id ? null : state.selectedId,
-        history: [
-          ...state.history,
-          { image: state.image, texts: state.texts, shapes: state.shapes },
-        ],
+        history: [...state.history.slice(-29), makeSnapshot(state)],
         future: [],
       }
     }),
@@ -234,12 +315,15 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
       image: previous.image,
       texts: previous.texts,
       shapes: previous.shapes,
+      adjustments: previous.adjustments,
+      filter: previous.filter,
+      frame: previous.frame,
       selectedId: null,
+      isCropping: false,
+      cropRegion: null,
+      cropTargetSize: null,
       history: state.history.slice(0, -1),
-      future: [
-        ...state.future,
-        { image: state.image, texts: state.texts, shapes: state.shapes },
-      ],
+      future: [...state.future, makeSnapshot(state)],
     })
   },
 
@@ -251,12 +335,15 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
       image: next.image,
       texts: next.texts,
       shapes: next.shapes,
+      adjustments: next.adjustments,
+      filter: next.filter,
+      frame: next.frame,
       selectedId: null,
+      isCropping: false,
+      cropRegion: null,
+      cropTargetSize: null,
       future: state.future.slice(0, -1),
-      history: [
-        ...state.history,
-        { image: state.image, texts: state.texts, shapes: state.shapes },
-      ],
+      history: [...state.history.slice(-29), makeSnapshot(state)],
     })
   },
 }))
