@@ -1,7 +1,19 @@
 'use client'
 
-import { Brush, ChevronDown, ChevronUp, Eraser, Grid3x3, RotateCcw, Triangle } from 'lucide-react'
-import { useState } from 'react'
+import {
+  Brush,
+  Check,
+  ChevronDown,
+  ChevronUp,
+  Eraser,
+  Grid3x3,
+  Palette,
+  RotateCcw,
+  SlidersHorizontal,
+  Sun,
+  Triangle,
+} from 'lucide-react'
+import { useState, type ReactNode } from 'react'
 import {
   hasPendingAdjustments,
   renderProcessedDataUrl,
@@ -24,6 +36,7 @@ type SliderField = {
   step?: number
   defaultValue: number
   unit?: string
+  trackTint?: 'temperature' | 'tint'
 }
 
 const LIGHT_CONTROLS: SliderField[] = [
@@ -36,8 +49,22 @@ const LIGHT_CONTROLS: SliderField[] = [
 
 const COLOR_CONTROLS: SliderField[] = [
   { key: 'saturation', label: 'Saturation', min: -100, max: 100, defaultValue: 0 },
-  { key: 'temperature', label: 'Temperature', min: -100, max: 100, defaultValue: 0 },
-  { key: 'tint', label: 'Tint', min: -100, max: 100, defaultValue: 0 },
+  {
+    key: 'temperature',
+    label: 'Temperature',
+    min: -100,
+    max: 100,
+    defaultValue: 0,
+    trackTint: 'temperature',
+  },
+  {
+    key: 'tint',
+    label: 'Tint',
+    min: -100,
+    max: 100,
+    defaultValue: 0,
+    trackTint: 'tint',
+  },
 ]
 
 const DETAIL_CONTROLS: SliderField[] = [
@@ -133,6 +160,100 @@ function MosaicPatternPreview({ pattern }: { pattern: MosaicPattern }) {
   )
 }
 
+type SectionCardProps = {
+  title: string
+  icon: ReactNode
+  open: boolean
+  onToggle: () => void
+  activeCount?: number
+  onResetSection?: () => void
+  children: ReactNode
+}
+
+function SectionCard({
+  title,
+  icon,
+  open,
+  onToggle,
+  activeCount = 0,
+  onResetSection,
+  children,
+}: SectionCardProps) {
+  return (
+    <section
+      className={`rounded-xl border transition ${
+        open
+          ? 'border-slate-200/90 bg-slate-50/75 dark:border-slate-800 dark:bg-slate-800/35'
+          : 'border-slate-200/70 bg-white hover:border-slate-300 dark:border-slate-800/80 dark:bg-slate-900/40 dark:hover:border-slate-700'
+      }`}
+    >
+      <div className="flex items-center justify-between gap-2 px-3 py-2.5">
+        <button
+          type="button"
+          onClick={onToggle}
+          className="flex flex-1 cursor-pointer items-center gap-2 text-left text-xs font-semibold text-slate-800 dark:text-slate-100"
+        >
+          <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-lg bg-indigo-50 text-indigo-600 dark:bg-indigo-500/15 dark:text-indigo-400">
+            {icon}
+          </span>
+          <span className="truncate">{title}</span>
+          {activeCount > 0 && (
+            <span className="rounded-full bg-indigo-100 px-1.5 py-0.5 text-[10px] font-semibold tabular-nums text-indigo-700 dark:bg-indigo-500/20 dark:text-indigo-300">
+              {activeCount}
+            </span>
+          )}
+        </button>
+
+        <div className="flex items-center gap-1">
+          {activeCount > 0 && onResetSection && (
+            <button
+              type="button"
+              onClick={onResetSection}
+              title={`Reset ${title}`}
+              aria-label={`Reset ${title}`}
+              className="flex h-6 w-6 cursor-pointer items-center justify-center rounded-md text-slate-400 transition hover:bg-slate-200/70 hover:text-slate-700 dark:hover:bg-slate-700/70 dark:hover:text-slate-200"
+            >
+              <RotateCcw className="h-3 w-3" />
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={onToggle}
+            aria-label={open ? `Collapse ${title}` : `Expand ${title}`}
+            className="flex h-6 w-6 cursor-pointer items-center justify-center rounded-md text-slate-400 transition hover:bg-slate-200/70 hover:text-slate-700 dark:hover:bg-slate-700/70 dark:hover:text-slate-200"
+          >
+            {open ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
+          </button>
+        </div>
+      </div>
+
+      {open && (
+        <div className="flex flex-col gap-3 border-t border-slate-200/70 px-3 pb-3.5 pt-3 dark:border-slate-800/80">
+          {children}
+        </div>
+      )}
+    </section>
+  )
+}
+
+function countModified(fields: SliderField[], adjustments: ImageAdjustments): number {
+  return fields.reduce(
+    (acc, field) => (adjustments[field.key] !== field.defaultValue ? acc + 1 : acc),
+    0,
+  )
+}
+
+function resetFields(
+  fields: SliderField[],
+  setAdjustments: (partial: Partial<ImageAdjustments>) => void,
+) {
+  const patch: Partial<ImageAdjustments> = {}
+  fields.forEach((field) => {
+    patch[field.key] = field.defaultValue
+  })
+  setAdjustments(patch)
+}
+
 export function AdjustmentsPanel() {
   const image = useEditorStore((s) => s.image)
   const adjustments = useEditorStore((s) => s.adjustments)
@@ -158,12 +279,21 @@ export function AdjustmentsPanel() {
   const triggerMosaicCancel = useEditorStore((s) => s.triggerMosaicCancel)
 
   const [applying, setApplying] = useState(false)
-  const [showStructure, setShowStructure] = useState(true)
+  const [openSections, setOpenSections] = useState({
+    light: true,
+    color: true,
+    detail: false,
+    structure: true,
+  })
 
   if (!image) return null
 
-  const hasAdjChanges =
-    JSON.stringify(adjustments) !== JSON.stringify(DEFAULT_ADJUSTMENTS)
+  const lightCount = countModified(LIGHT_CONTROLS, adjustments)
+  const colorCount = countModified(COLOR_CONTROLS, adjustments)
+  const detailCount =
+    countModified(DETAIL_CONTROLS, adjustments) + (adjustments.invert ? 1 : 0)
+  const structureCount = countModified(STRUCTURE_CONTROLS, adjustments)
+  const totalAdjCount = lightCount + colorCount + detailCount + structureCount
 
   const handleApply = async () => {
     if (!hasPendingAdjustments(adjustments, filter, frame) || applying) return
@@ -191,17 +321,44 @@ export function AdjustmentsPanel() {
     }
   }
 
+  const renderSliderGroup = (controls: SliderField[]) =>
+    controls.map((ctrl) => (
+      <RangeSlider
+        key={ctrl.key}
+        id={`adj-${ctrl.key}`}
+        label={ctrl.label}
+        min={ctrl.min}
+        max={ctrl.max}
+        step={ctrl.step}
+        value={adjustments[ctrl.key]}
+        defaultValue={ctrl.defaultValue}
+        unit={ctrl.unit}
+        trackTint={ctrl.trackTint}
+        onChange={(val) => setAdjustments({ [ctrl.key]: val })}
+        onReset={() => setAdjustments({ [ctrl.key]: ctrl.defaultValue })}
+      />
+    ))
+
   return (
-    <div className="flex flex-col gap-5">
+    <div className="flex flex-col gap-3.5">
+      {/* Header Bar */}
       <div className="flex items-center justify-between">
-        <h2 className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-          Light & Tone
-        </h2>
-        {hasAdjChanges && (
+        <div className="flex items-center gap-2">
+          <h2 className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+            Adjustments
+          </h2>
+          {totalAdjCount > 0 && (
+            <span className="rounded-full bg-indigo-50 px-2 py-0.5 text-[10px] font-semibold tabular-nums text-indigo-600 dark:bg-indigo-500/15 dark:text-indigo-300">
+              {totalAdjCount} active
+            </span>
+          )}
+        </div>
+
+        {totalAdjCount > 0 && (
           <button
             type="button"
             onClick={resetAdjustments}
-            className="flex cursor-pointer items-center gap-1 text-[11px] font-medium text-slate-500 transition hover:text-indigo-600 dark:text-slate-400 dark:hover:text-indigo-400"
+            className="flex cursor-pointer items-center gap-1 rounded-md px-2 py-1 text-[11px] font-semibold text-slate-500 transition hover:bg-slate-100 hover:text-indigo-600 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-indigo-400"
           >
             <RotateCcw className="h-3 w-3" />
             Reset All
@@ -209,66 +366,45 @@ export function AdjustmentsPanel() {
         )}
       </div>
 
-      <section className="flex flex-col gap-3.5">
-        {LIGHT_CONTROLS.map((ctrl) => (
-          <RangeSlider
-            key={ctrl.key}
-            id={`adj-${ctrl.key}`}
-            label={ctrl.label}
-            min={ctrl.min}
-            max={ctrl.max}
-            step={ctrl.step}
-            value={adjustments[ctrl.key]}
-            defaultValue={ctrl.defaultValue}
-            unit={ctrl.unit}
-            onChange={(val) => setAdjustments({ [ctrl.key]: val })}
-            onReset={() => setAdjustments({ [ctrl.key]: ctrl.defaultValue })}
-          />
-        ))}
-      </section>
+      {/* Light & Tone */}
+      <SectionCard
+        title="Light & Tone"
+        icon={<Sun className="h-3.5 w-3.5" />}
+        open={openSections.light}
+        onToggle={() => setOpenSections((s) => ({ ...s, light: !s.light }))}
+        activeCount={lightCount}
+        onResetSection={() => resetFields(LIGHT_CONTROLS, setAdjustments)}
+      >
+        {renderSliderGroup(LIGHT_CONTROLS)}
+      </SectionCard>
 
-      <section className="flex flex-col gap-3.5 border-t border-slate-200 pt-4 dark:border-slate-800">
-        <h2 className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-          Color
-        </h2>
-        {COLOR_CONTROLS.map((ctrl) => (
-          <RangeSlider
-            key={ctrl.key}
-            id={`adj-${ctrl.key}`}
-            label={ctrl.label}
-            min={ctrl.min}
-            max={ctrl.max}
-            step={ctrl.step}
-            value={adjustments[ctrl.key]}
-            defaultValue={ctrl.defaultValue}
-            unit={ctrl.unit}
-            onChange={(val) => setAdjustments({ [ctrl.key]: val })}
-            onReset={() => setAdjustments({ [ctrl.key]: ctrl.defaultValue })}
-          />
-        ))}
-      </section>
+      {/* Color */}
+      <SectionCard
+        title="Color"
+        icon={<Palette className="h-3.5 w-3.5" />}
+        open={openSections.color}
+        onToggle={() => setOpenSections((s) => ({ ...s, color: !s.color }))}
+        activeCount={colorCount}
+        onResetSection={() => resetFields(COLOR_CONTROLS, setAdjustments)}
+      >
+        {renderSliderGroup(COLOR_CONTROLS)}
+      </SectionCard>
 
-      <section className="flex flex-col gap-3.5 border-t border-slate-200 pt-4 dark:border-slate-800">
-        <h2 className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-          Detail & Transparency
-        </h2>
-        {DETAIL_CONTROLS.map((ctrl) => (
-          <RangeSlider
-            key={ctrl.key}
-            id={`adj-${ctrl.key}`}
-            label={ctrl.label}
-            min={ctrl.min}
-            max={ctrl.max}
-            step={ctrl.step}
-            value={adjustments[ctrl.key]}
-            defaultValue={ctrl.defaultValue}
-            unit={ctrl.unit}
-            onChange={(val) => setAdjustments({ [ctrl.key]: val })}
-            onReset={() => setAdjustments({ [ctrl.key]: ctrl.defaultValue })}
-          />
-        ))}
+      {/* Detail & Transparency */}
+      <SectionCard
+        title="Detail & Transparency"
+        icon={<SlidersHorizontal className="h-3.5 w-3.5" />}
+        open={openSections.detail}
+        onToggle={() => setOpenSections((s) => ({ ...s, detail: !s.detail }))}
+        activeCount={detailCount}
+        onResetSection={() => {
+          resetFields(DETAIL_CONTROLS, setAdjustments)
+          setAdjustments({ invert: false })
+        }}
+      >
+        {renderSliderGroup(DETAIL_CONTROLS)}
 
-        <div className="flex items-center justify-between pt-1">
+        <div className="flex items-center justify-between border-t border-slate-200/70 pt-2.5 dark:border-slate-800">
           <span className="text-xs font-medium text-slate-700 dark:text-slate-200">
             Invert Colors
           </span>
@@ -288,176 +424,148 @@ export function AdjustmentsPanel() {
             />
           </button>
         </div>
-      </section>
+      </SectionCard>
 
-      {/* Advanced Edits: Structure & Mosaic */}
-      <section className="flex flex-col gap-3 border-t border-slate-200 pt-4 dark:border-slate-800">
-        <h2 className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+      {/* Advanced Edits */}
+      <div className="flex items-center gap-2 pt-1">
+        <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-500">
           Advanced Edits
-        </h2>
+        </span>
+        <span className="h-px flex-1 bg-slate-200 dark:bg-slate-800" />
+      </div>
 
-        {/* Structure */}
-        <div className="flex flex-col gap-3 rounded-xl border border-slate-200 bg-slate-50/70 p-3 dark:border-slate-800 dark:bg-slate-800/40">
-          <button
-            type="button"
-            onClick={() => setShowStructure((v) => !v)}
-            className="flex w-full cursor-pointer items-center justify-between text-xs font-semibold text-slate-800 dark:text-slate-100"
-          >
-            <span className="flex items-center gap-2">
-              <Triangle className="h-3.5 w-3.5 text-indigo-600 dark:text-indigo-400" />
-              <span>Structure</span>
-            </span>
-            {showStructure ? (
-              <ChevronUp className="h-3.5 w-3.5 text-slate-400" />
-            ) : (
-              <ChevronDown className="h-3.5 w-3.5 text-slate-400" />
-            )}
-          </button>
+      {/* Structure */}
+      <SectionCard
+        title="Structure"
+        icon={<Triangle className="h-3.5 w-3.5" />}
+        open={openSections.structure}
+        onToggle={() => setOpenSections((s) => ({ ...s, structure: !s.structure }))}
+        activeCount={structureCount}
+        onResetSection={() => resetFields(STRUCTURE_CONTROLS, setAdjustments)}
+      >
+        {renderSliderGroup(STRUCTURE_CONTROLS)}
+      </SectionCard>
 
-          {showStructure && (
-            <div className="flex flex-col gap-3.5">
-              {STRUCTURE_CONTROLS.map((ctrl) => (
-                <RangeSlider
-                  key={ctrl.key}
-                  id={`adj-${ctrl.key}`}
-                  label={ctrl.label}
-                  min={ctrl.min}
-                  max={ctrl.max}
-                  step={ctrl.step}
-                  value={adjustments[ctrl.key]}
-                  defaultValue={ctrl.defaultValue}
-                  unit={ctrl.unit}
-                  onChange={(val) => setAdjustments({ [ctrl.key]: val })}
-                  onReset={() => setAdjustments({ [ctrl.key]: ctrl.defaultValue })}
-                />
-              ))}
-            </div>
-          )}
-        </div>
-
-        {/* Mosaic */}
-        <div className="flex flex-col gap-3 rounded-xl border border-slate-200 bg-slate-50/70 p-3 dark:border-slate-800 dark:bg-slate-800/40">
-          <button
-            type="button"
-            onClick={() => setIsMosaicMode(!isMosaicMode)}
-            className="flex w-full cursor-pointer items-center justify-between text-xs font-semibold text-slate-800 dark:text-slate-100"
-          >
-            <span className="flex items-center gap-2">
-              <Grid3x3 className="h-3.5 w-3.5 text-indigo-600 dark:text-indigo-400" />
-              <span>Mosaic</span>
-            </span>
-            {isMosaicMode ? (
-              <ChevronUp className="h-3.5 w-3.5 text-slate-400" />
-            ) : (
-              <ChevronDown className="h-3.5 w-3.5 text-slate-400" />
-            )}
-          </button>
-
-          {isMosaicMode && (
-            <div className="flex flex-col gap-3.5">
-              {/* Mosaic Pattern Thumbnails */}
-              <div className="grid grid-cols-3 gap-2">
-                {MOSAIC_PATTERNS.map((item) => {
-                  const active = mosaicPattern === item.id
-                  return (
-                    <button
-                      key={item.id}
-                      type="button"
-                      onClick={() => setMosaicPattern(item.id)}
-                      title={`${item.label} mosaic`}
-                      aria-label={`${item.label} mosaic`}
-                      className={`group relative aspect-square cursor-pointer overflow-hidden rounded-lg border-2 transition ${
-                        active
-                          ? 'border-indigo-500 ring-2 ring-indigo-500/30'
-                          : 'border-slate-200 hover:border-slate-300 dark:border-slate-700 dark:hover:border-slate-600'
-                      }`}
-                    >
-                      <MosaicPatternPreview pattern={item.id} />
-                      <span className="sr-only">{item.label}</span>
-                    </button>
-                  )
-                })}
-              </div>
-
-              <RangeSlider
-                id="mosaic-intensity"
-                label="Intensity"
-                min={1}
-                max={100}
-                value={mosaicIntensity}
-                defaultValue={50}
-                onChange={setMosaicIntensity}
-                onReset={() => setMosaicIntensity(50)}
-              />
-
-              {/* Brush Add / Erase Mode */}
-              <div className="grid grid-cols-2 overflow-hidden rounded-lg border border-slate-200 bg-white dark:border-slate-700 dark:bg-slate-800">
-                <button
-                  type="button"
-                  onClick={() => setMosaicBrushMode('add')}
-                  title="Paint Mosaic"
-                  aria-label="Paint Mosaic"
-                  className={`flex h-8 cursor-pointer items-center justify-center gap-1.5 text-xs font-semibold transition ${
-                    mosaicBrushMode === 'add'
-                      ? 'bg-indigo-600 text-white'
-                      : 'text-slate-600 hover:bg-slate-50 dark:text-slate-300 dark:hover:bg-slate-700'
+      {/* Mosaic */}
+      <SectionCard
+        title="Mosaic"
+        icon={<Grid3x3 className="h-3.5 w-3.5" />}
+        open={isMosaicMode}
+        onToggle={() => setIsMosaicMode(!isMosaicMode)}
+      >
+        <div className="grid grid-cols-3 gap-2">
+          {MOSAIC_PATTERNS.map((item) => {
+            const active = mosaicPattern === item.id
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => setMosaicPattern(item.id)}
+                title={`${item.label} mosaic`}
+                className={`group flex cursor-pointer flex-col items-center gap-1 rounded-lg border p-1 transition ${
+                  active
+                    ? 'border-indigo-500 bg-indigo-50/70 ring-1 ring-indigo-500/40 dark:bg-indigo-500/15'
+                    : 'border-slate-200 bg-white hover:border-slate-300 dark:border-slate-700 dark:bg-slate-800/70 dark:hover:border-slate-600'
+                }`}
+              >
+                <div className="relative aspect-square w-full overflow-hidden rounded-md">
+                  <MosaicPatternPreview pattern={item.id} />
+                  {active && (
+                    <span className="absolute right-1 top-1 flex h-4 w-4 items-center justify-center rounded-full bg-indigo-600 text-white shadow-xs">
+                      <Check className="h-2.5 w-2.5" />
+                    </span>
+                  )}
+                </div>
+                <span
+                  className={`text-[10px] font-semibold ${
+                    active
+                      ? 'text-indigo-600 dark:text-indigo-300'
+                      : 'text-slate-500 dark:text-slate-400'
                   }`}
                 >
-                  <Brush className="h-3.5 w-3.5" />
-                  <span>Paint</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setMosaicBrushMode('erase')}
-                  title="Erase Mosaic"
-                  aria-label="Erase Mosaic"
-                  className={`flex h-8 cursor-pointer items-center justify-center gap-1.5 border-l border-slate-200 text-xs font-semibold transition dark:border-slate-700 ${
-                    mosaicBrushMode === 'erase'
-                      ? 'bg-indigo-600 text-white'
-                      : 'text-slate-600 hover:bg-slate-50 dark:text-slate-300 dark:hover:bg-slate-700'
-                  }`}
-                >
-                  <Eraser className="h-3.5 w-3.5" />
-                  <span>Erase</span>
-                </button>
-              </div>
-
-              <RangeSlider
-                id="mosaic-brush-size"
-                label="Size"
-                min={4}
-                max={100}
-                value={mosaicBrushSize}
-                defaultValue={24}
-                unit="px"
-                onChange={setMosaicBrushSize}
-                onReset={() => setMosaicBrushSize(24)}
-              />
-
-              <div className="grid grid-cols-2 gap-2">
-                <button
-                  type="button"
-                  disabled={!mosaicHasStrokes}
-                  onClick={triggerMosaicApply}
-                  className="cursor-pointer rounded-lg bg-indigo-600 px-3 py-2 text-xs font-semibold text-white shadow-xs transition hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-40"
-                >
-                  Apply
-                </button>
-                <button
-                  type="button"
-                  onClick={triggerMosaicCancel}
-                  className="cursor-pointer rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
-                >
-                  Cancel
-                </button>
-              </div>
-            </div>
-          )}
+                  {item.label}
+                </span>
+              </button>
+            )
+          })}
         </div>
-      </section>
 
+        <RangeSlider
+          id="mosaic-intensity"
+          label="Intensity"
+          min={1}
+          max={100}
+          value={mosaicIntensity}
+          defaultValue={50}
+          onChange={setMosaicIntensity}
+          onReset={() => setMosaicIntensity(50)}
+        />
+
+        <div className="grid grid-cols-2 gap-1 rounded-lg border border-slate-200 bg-white p-1 dark:border-slate-700 dark:bg-slate-800/80">
+          <button
+            type="button"
+            onClick={() => setMosaicBrushMode('add')}
+            title="Paint Mosaic"
+            aria-label="Paint Mosaic"
+            className={`flex h-7 cursor-pointer items-center justify-center gap-1.5 rounded-md text-xs font-semibold transition ${
+              mosaicBrushMode === 'add'
+                ? 'bg-indigo-600 text-white shadow-2xs'
+                : 'text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-700'
+            }`}
+          >
+            <Brush className="h-3.5 w-3.5" />
+            <span>Paint</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setMosaicBrushMode('erase')}
+            title="Erase Mosaic"
+            aria-label="Erase Mosaic"
+            className={`flex h-7 cursor-pointer items-center justify-center gap-1.5 rounded-md text-xs font-semibold transition ${
+              mosaicBrushMode === 'erase'
+                ? 'bg-indigo-600 text-white shadow-2xs'
+                : 'text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-700'
+            }`}
+          >
+            <Eraser className="h-3.5 w-3.5" />
+            <span>Erase</span>
+          </button>
+        </div>
+
+        <RangeSlider
+          id="mosaic-brush-size"
+          label="Size"
+          min={4}
+          max={100}
+          value={mosaicBrushSize}
+          defaultValue={24}
+          unit="px"
+          onChange={setMosaicBrushSize}
+          onReset={() => setMosaicBrushSize(24)}
+        />
+
+        <div className="grid grid-cols-2 gap-2 pt-0.5">
+          <button
+            type="button"
+            disabled={!mosaicHasStrokes}
+            onClick={triggerMosaicApply}
+            className="cursor-pointer rounded-lg bg-indigo-600 px-3 py-2 text-xs font-semibold text-white shadow-xs transition hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-40"
+          >
+            Apply
+          </button>
+          <button
+            type="button"
+            onClick={triggerMosaicCancel}
+            className="cursor-pointer rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+          >
+            Cancel
+          </button>
+        </div>
+      </SectionCard>
+
+      {/* Sticky Bake Changes Bar */}
       {hasPendingAdjustments(adjustments, filter, frame) && (
-        <div className="grid grid-cols-2 gap-2 border-t border-slate-200 pt-4 dark:border-slate-800">
+        <div className="sticky bottom-0 -mx-3.5 -mb-3.5 mt-1 grid grid-cols-2 gap-2 border-t border-slate-200 bg-white/95 px-3.5 py-3 backdrop-blur-md dark:border-slate-800 dark:bg-[#161922]/95 sm:-mx-4 sm:-mb-4 sm:px-4">
           <button
             type="button"
             disabled={applying}

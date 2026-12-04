@@ -54,7 +54,7 @@ export function LandingUpload() {
       }}
       onDragLeave={() => setIsDragging(false)}
       onDrop={handleDrop}
-      className={`mt-8 rounded-2xl border-2 border-dashed p-8 text-center transition ${
+      className={`mt-6 rounded-2xl border-2 border-dashed p-6 text-center transition sm:mt-8 sm:p-8 ${
         isDragging
           ? 'border-indigo-500 bg-indigo-50/70 dark:bg-indigo-950/30'
           : 'border-slate-300 bg-slate-50/70 dark:border-slate-700 dark:bg-slate-900/60'

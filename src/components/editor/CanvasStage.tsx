@@ -39,7 +39,7 @@ function computeLayout(
   viewportH: number,
   zoom: number | 'fit',
 ): CanvasLayout {
-  const padding = 64
+  const padding = viewportW < 640 ? 20 : 64
   const availW = Math.max(120, viewportW - padding)
   const availH = Math.max(120, viewportH - padding)
   const fitScale = Math.min(availW / imgWidth, availH / imgHeight, 1)
@@ -117,6 +117,7 @@ export function CanvasStage({
   const mosaicMaskCanvasRef = useRef<HTMLCanvasElement | null>(null)
   const mosaicPatternCanvasRef = useRef<HTMLCanvasElement | null>(null)
   const mosaicDrawingRef = useRef(false)
+  const mosaicApplyingRef = useRef(false)
   const mosaicLastPtRef = useRef<{ x: number; y: number } | null>(null)
   const lastHandledApplyTickRef = useRef(mosaicApplyTick)
   const cropRectRef = useRef<Rect | null>(null)
@@ -704,6 +705,10 @@ export function CanvasStage({
     const mask = mosaicMaskCanvasRef.current
     const patternCanvas = mosaicPatternCanvasRef.current
     if (!overlay) return
+    if (mask && (overlay.width !== mask.width || overlay.height !== mask.height)) {
+      overlay.width = mask.width
+      overlay.height = mask.height
+    }
     const ctx = overlay.getContext('2d')
     if (!ctx) return
     ctx.clearRect(0, 0, overlay.width, overlay.height)
@@ -721,7 +726,9 @@ export function CanvasStage({
       mosaicMaskCanvasRef.current = null
       mosaicPatternCanvasRef.current = null
       mosaicDrawingRef.current = false
+      mosaicApplyingRef.current = false
       mosaicLastPtRef.current = null
+      setMosaicApplying(false)
       setMosaicCursor((prev) => (prev.visible ? { ...prev, visible: false } : prev))
       redrawMosaicOverlay()
       return
@@ -779,40 +786,31 @@ export function CanvasStage({
   useEffect(() => {
     if (mosaicApplyTick === lastHandledApplyTickRef.current) return
     lastHandledApplyTickRef.current = mosaicApplyTick
-    if (!isMosaicMode || !image || !mosaicMaskCanvasRef.current || mosaicApplying) return
 
-    let cancelled = false
+    const state = useEditorStore.getState()
+    const curImage = state.image
+    const mask = mosaicMaskCanvasRef.current
+    if (!state.isMosaicMode || !curImage || !mask || mosaicApplyingRef.current) return
+
+    mosaicApplyingRef.current = true
     setMosaicApplying(true)
     void applyMosaicWithMask(
-      image.src,
-      image.width,
-      image.height,
-      mosaicMaskCanvasRef.current,
-      mosaicPattern,
-      mosaicIntensity,
+      curImage.src,
+      curImage.width,
+      curImage.height,
+      mask,
+      state.mosaicPattern,
+      state.mosaicIntensity,
     )
       .then((nextImage) => {
-        if (cancelled) return
         commitState({ image: nextImage })
         setIsMosaicMode(false)
       })
       .finally(() => {
-        if (!cancelled) setMosaicApplying(false)
+        mosaicApplyingRef.current = false
+        setMosaicApplying(false)
       })
-
-    return () => {
-      cancelled = true
-    }
-  }, [
-    mosaicApplyTick,
-    isMosaicMode,
-    image,
-    mosaicApplying,
-    mosaicPattern,
-    mosaicIntensity,
-    commitState,
-    setIsMosaicMode,
-  ])
+  }, [mosaicApplyTick, commitState, setIsMosaicMode])
 
   const paintMosaicStroke = (
     fromPt: { x: number; y: number },
@@ -991,7 +989,7 @@ export function CanvasStage({
       }}
       onDragLeave={() => setIsDraggingFile(false)}
       onDrop={handleDrop}
-      className="relative flex-1 overflow-auto bg-slate-100 dark:bg-[#0b0d12]"
+      className="relative min-h-0 min-w-0 flex-1 overflow-auto bg-slate-100 dark:bg-[#0b0d12]"
     >
       <div
         className="relative mx-auto"
@@ -1033,7 +1031,7 @@ export function CanvasStage({
               width: imageBox.width,
               height: imageBox.height,
             }}
-            className="absolute overflow-hidden"
+            className="absolute z-20 overflow-hidden"
           >
             <canvas
               ref={mosaicOverlayRef}
@@ -1080,7 +1078,7 @@ export function CanvasStage({
 
       {/* Bottom Floating Workspace Controls: Image Specs, Compare, Zoom */}
       {image && (
-        <div className="pointer-events-none sticky bottom-3 left-0 right-0 z-10 flex items-center justify-between px-4">
+        <div className="pointer-events-none sticky bottom-2.5 left-0 right-0 z-10 flex items-center justify-between px-2.5 sm:bottom-3 sm:px-4">
           <div className="pointer-events-auto hidden items-center gap-2 rounded-lg border border-slate-200/90 bg-white/90 px-2.5 py-1.5 text-[11px] font-medium text-slate-600 shadow-sm backdrop-blur-md dark:border-slate-800 dark:bg-slate-900/90 dark:text-slate-300 sm:flex">
             <span className="tabular-nums">
               {image.width} × {image.height} px

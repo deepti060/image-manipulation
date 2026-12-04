@@ -125,7 +125,7 @@ export function ImageEditor() {
   }
 
   return (
-    <main className="flex h-screen flex-col overflow-hidden bg-slate-50 text-slate-900 dark:bg-[#0b0d12] dark:text-slate-100">
+    <main className="flex h-dvh flex-col overflow-hidden bg-slate-50 text-slate-900 dark:bg-[#0b0d12] dark:text-slate-100">
       <input
         ref={fileInputRef}
         type="file"
@@ -142,7 +142,7 @@ export function ImageEditor() {
         onDownload={handleDownload}
       />
 
-      <div className="flex flex-1 flex-col-reverse overflow-hidden md:flex-row">
+      <div className="flex min-h-0 flex-1 flex-col-reverse overflow-hidden md:flex-row">
         <EditorSidebar />
         <CanvasStage
           fabricRef={fabricRef}
