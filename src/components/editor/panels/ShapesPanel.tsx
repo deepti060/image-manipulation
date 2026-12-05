@@ -22,13 +22,11 @@ export function ShapesPanel() {
   const pushHistorySnapshot = useEditorStore((s) => s.pushHistorySnapshot)
 
   const [draftType, setDraftType] = useState<ShapeType>('rectangle')
-  const [draftFill, setDraftFill] = useState('#6366f1')
+  const [draftFill, setDraftFill] = useState('#0d9488')
   const [draftStroke, setDraftStroke] = useState('#0f172a')
   const [draftStrokeWidth, setDraftStrokeWidth] = useState(2)
   const [draftStrokeStyle, setDraftStrokeStyle] = useState<StrokeStyle>('solid')
   const dragSnapshotRef = useRef<EditorSnapshot | null>(null)
-
-  if (!image) return null
 
   const selectedShape = shapes.find((s) => s.id === selectedId) ?? null
 
@@ -57,6 +55,7 @@ export function ShapesPanel() {
   const strokeStyle = selectedShape?.strokeStyle ?? draftStrokeStyle
 
   const handleAddShape = (type: ShapeType) => {
+    if (!image) return
     setDraftType(type)
     const size = Math.max(60, Math.round(Math.min(image.width, image.height) * 0.22))
     addShape({
@@ -90,8 +89,8 @@ export function ShapesPanel() {
               onClick={() => handleAddShape(shape.id)}
               className={`flex h-9 cursor-pointer items-center justify-center rounded-lg border transition ${
                 activeType === shape.id
-                  ? 'border-indigo-500 bg-indigo-50 text-indigo-600 dark:bg-indigo-500/15 dark:text-indigo-300'
-                  : 'border-slate-200 bg-white text-slate-600 hover:border-indigo-300 hover:text-indigo-600 dark:border-slate-800 dark:bg-slate-800/60 dark:text-slate-300 dark:hover:border-slate-600'
+                  ? 'border-teal-500 bg-teal-50 text-teal-600 dark:bg-teal-500/15 dark:text-teal-300'
+                  : 'border-slate-200 bg-white text-slate-600 hover:border-teal-300 hover:text-teal-600 dark:border-slate-800 dark:bg-slate-800/60 dark:text-slate-300 dark:hover:border-slate-600'
               }`}
             >
               <ShapeIcon type={shape.id} className="h-4 w-4" />
@@ -158,7 +157,7 @@ export function ShapesPanel() {
                 }}
                 className={`h-7 cursor-pointer rounded text-[11px] font-semibold capitalize transition ${
                   strokeStyle === style
-                    ? 'bg-white text-indigo-600 shadow-2xs dark:bg-slate-700 dark:text-indigo-300'
+                    ? 'bg-white text-teal-600 shadow-2xs dark:bg-slate-700 dark:text-teal-300'
                     : 'text-slate-500 hover:text-slate-800 dark:text-slate-400'
                 }`}
               >

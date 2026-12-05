@@ -12,7 +12,7 @@ export default function HomePage() {
         <div className="flex items-center gap-2 sm:gap-3">
           <Link
             href="/editor"
-            className="inline-flex items-center rounded-lg bg-indigo-600 px-3 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-indigo-700 sm:px-4"
+            className="inline-flex items-center rounded-lg bg-teal-600 px-3 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-teal-700 sm:px-4"
           >
             Open Editor
           </Link>
@@ -22,7 +22,7 @@ export default function HomePage() {
 
       <main className="flex flex-1 items-center px-4 py-10 sm:px-10 sm:py-16">
         <div className="mx-auto w-full max-w-2xl">
-          <p className="mb-2.5 text-xs font-semibold uppercase tracking-[0.2em] text-indigo-600 dark:text-indigo-400 sm:mb-3 sm:text-sm">
+          <p className="mb-2.5 text-xs font-semibold uppercase tracking-[0.2em] text-teal-600 dark:text-teal-400 sm:mb-3 sm:text-sm">
             Browser Image Editor
           </p>
           <h1 className="text-3xl font-bold tracking-tight text-slate-950 dark:text-white sm:text-5xl">

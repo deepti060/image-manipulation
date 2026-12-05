@@ -55,7 +55,7 @@ export function ColorPickerGrid({
             onClick={() => onChange(color)}
             className={`h-7 w-full cursor-pointer rounded-md border border-slate-300 transition hover:scale-105 dark:border-zinc-600 ${
               value.toLowerCase() === color.toLowerCase()
-                ? 'ring-2 ring-indigo-500 ring-offset-1 dark:ring-offset-zinc-900'
+                ? 'ring-2 ring-teal-500 ring-offset-1 dark:ring-offset-zinc-900'
                 : ''
             }`}
             style={{ backgroundColor: color }}

@@ -143,7 +143,7 @@ export function ImageEditor() {
       />
 
       <div className="flex min-h-0 flex-1 flex-col-reverse overflow-hidden md:flex-row">
-        <EditorSidebar />
+        <EditorSidebar onUploadClick={() => fileInputRef.current?.click()} />
         <CanvasStage
           fabricRef={fabricRef}
           previewSrc={previewSrc}
