@@ -59,8 +59,6 @@ export function TextPanel() {
 
   const dragSnapshotRef = useRef<EditorSnapshot | null>(null)
 
-  if (!image) return null
-
   const selectedText = texts.find((t) => t.id === selectedId) ?? null
 
   const startDragSnapshot = () => {
@@ -94,6 +92,7 @@ export function TextPanel() {
   const shadow = selectedText?.shadow ?? draftShadow
 
   const handleAddText = () => {
+    if (!image) return
     const nextSize =
       draftFontSize || Math.max(20, Math.round(Math.min(image.width, image.height) * 0.06))
     addText({
@@ -120,7 +119,7 @@ export function TextPanel() {
       <button
         type="button"
         onClick={handleAddText}
-        className="flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-2.5 text-xs font-semibold text-white shadow-xs transition hover:bg-indigo-700"
+        className="flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-lg bg-teal-600 px-3 py-2.5 text-xs font-semibold text-white shadow-xs transition hover:bg-teal-700"
       >
         <Plus className="h-3.5 w-3.5" />
         Add Text
@@ -139,7 +138,7 @@ export function TextPanel() {
                 onClick={() => setSelectedId(item.id)}
                 className={`flex cursor-pointer items-center justify-between rounded-md border px-2.5 py-1.5 text-left text-xs transition ${
                   item.id === selectedId
-                    ? 'border-indigo-500 bg-indigo-50 font-semibold text-indigo-700 dark:bg-indigo-500/15 dark:text-indigo-300'
+                    ? 'border-teal-500 bg-teal-50 font-semibold text-teal-700 dark:bg-teal-500/15 dark:text-teal-300'
                     : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50 dark:border-slate-800 dark:bg-slate-800/60 dark:text-slate-300'
                 }`}
               >
@@ -168,7 +167,7 @@ export function TextPanel() {
             onFocus={startDragSnapshot}
             onBlur={endDragSnapshot}
             onChange={(e) => updateText(selectedText.id, { text: e.target.value }, false)}
-            className="w-full resize-none rounded-lg border border-slate-200 bg-white p-2 text-xs text-slate-900 focus:border-indigo-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+            className="w-full resize-none rounded-lg border border-slate-200 bg-white p-2 text-xs text-slate-900 focus:border-teal-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
           />
         </div>
       )}
@@ -189,7 +188,7 @@ export function TextPanel() {
               setDraftFontFamily(val)
               if (selectedText) updateText(selectedText.id, { fontFamily: val })
             }}
-            className="h-8 w-full cursor-pointer rounded-lg border border-slate-200 bg-white px-2 text-xs font-medium text-slate-700 focus:border-indigo-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+            className="h-8 w-full cursor-pointer rounded-lg border border-slate-200 bg-white px-2 text-xs font-medium text-slate-700 focus:border-teal-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
           >
             {FONT_FAMILIES.map((f) => (
               <option key={f.value} value={f.value} style={{ fontFamily: f.value }}>
@@ -232,7 +231,7 @@ export function TextPanel() {
               }}
               className={`flex h-8 cursor-pointer items-center justify-center rounded-md border transition ${
                 fontWeight === 'bold'
-                  ? 'border-indigo-500 bg-indigo-50 text-indigo-600 dark:bg-indigo-500/15 dark:text-indigo-300'
+                  ? 'border-teal-500 bg-teal-50 text-teal-600 dark:bg-teal-500/15 dark:text-teal-300'
                   : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200'
               }`}
             >
@@ -249,7 +248,7 @@ export function TextPanel() {
               }}
               className={`flex h-8 cursor-pointer items-center justify-center rounded-md border transition ${
                 fontStyle === 'italic'
-                  ? 'border-indigo-500 bg-indigo-50 text-indigo-600 dark:bg-indigo-500/15 dark:text-indigo-300'
+                  ? 'border-teal-500 bg-teal-50 text-teal-600 dark:bg-teal-500/15 dark:text-teal-300'
                   : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200'
               }`}
             >
@@ -266,7 +265,7 @@ export function TextPanel() {
               }}
               className={`flex h-8 cursor-pointer items-center justify-center rounded-md border transition ${
                 underline
-                  ? 'border-indigo-500 bg-indigo-50 text-indigo-600 dark:bg-indigo-500/15 dark:text-indigo-300'
+                  ? 'border-teal-500 bg-teal-50 text-teal-600 dark:bg-teal-500/15 dark:text-teal-300'
                   : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200'
               }`}
             >
@@ -293,7 +292,7 @@ export function TextPanel() {
                 }}
                 className={`flex h-8 cursor-pointer items-center justify-center rounded-md border transition ${
                   textAlign === id
-                    ? 'border-indigo-500 bg-indigo-50 text-indigo-600 dark:bg-indigo-500/15 dark:text-indigo-300'
+                    ? 'border-teal-500 bg-teal-50 text-teal-600 dark:bg-teal-500/15 dark:text-teal-300'
                     : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200'
                 }`}
               >
@@ -371,7 +370,7 @@ export function TextPanel() {
               if (selectedText) updateText(selectedText.id, { shadow: nextShadow })
             }}
             className={`relative h-5 w-9 cursor-pointer rounded-full transition ${
-              shadow.enabled ? 'bg-indigo-600' : 'bg-slate-300 dark:bg-slate-700'
+              shadow.enabled ? 'bg-teal-600' : 'bg-slate-300 dark:bg-slate-700'
             }`}
           >
             <span

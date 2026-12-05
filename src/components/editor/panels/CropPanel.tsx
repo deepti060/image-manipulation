@@ -126,7 +126,7 @@ function PlatformIcon({ id }: { id: string }) {
     )
   }
   return (
-    <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-indigo-500/12 text-indigo-600 dark:bg-indigo-500/15 dark:text-indigo-400">
+    <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-teal-500/12 text-teal-600 dark:bg-teal-500/15 dark:text-teal-400">
       <Monitor className="h-3.5 w-3.5" />
     </span>
   )
@@ -170,12 +170,10 @@ export function CropPanel() {
     }
   }, [image])
 
-  if (!image) return null
-
   const aspectLockedByShape = isAspectLockedCropShape(cropShape)
 
   const handleRotateQuick = async (degrees: 90 | -90) => {
-    if (busy) return
+    if (!image || busy) return
     setBusy(true)
     try {
       setIsCropping(false)
@@ -187,7 +185,7 @@ export function CropPanel() {
   }
 
   const handleFlipQuick = async (direction: 'horizontal' | 'vertical') => {
-    if (busy) return
+    if (!image || busy) return
     setBusy(true)
     try {
       setIsCropping(false)
@@ -199,7 +197,7 @@ export function CropPanel() {
   }
 
   const handleApplyStraighten = async () => {
-    if (busy || adjustments.straighten === 0) return
+    if (!image || busy || adjustments.straighten === 0) return
     setBusy(true)
     try {
       setIsCropping(false)
@@ -224,7 +222,7 @@ export function CropPanel() {
   const fillRight = Math.max(50, straightenPct)
 
   const handleApplyCrop = async () => {
-    if (!cropRegion || busy) return
+    if (!image || !cropRegion || busy) return
     setBusy(true)
     try {
       const cropped = await cropImageByShape(
@@ -262,7 +260,7 @@ export function CropPanel() {
   }
 
   const handleCropDimensionChange = (dim: 'width' | 'height', value: number) => {
-    if (!cropRegion) return
+    if (!image || !cropRegion) return
     const clamped = Math.max(10, Math.round(value || 10))
     let nextW = dim === 'width' ? clamped : cropRegion.width
     let nextH = dim === 'height' ? clamped : cropRegion.height
@@ -280,7 +278,7 @@ export function CropPanel() {
   }
 
   const handleSwapCropDimensions = () => {
-    if (!cropRegion) return
+    if (!image || !cropRegion) return
     const nextW = Math.min(image.width, Math.max(10, cropRegion.height))
     const nextH = Math.min(image.height, Math.max(10, cropRegion.width))
     const nextX = Math.min(cropRegion.x, Math.max(0, image.width - nextW))
@@ -311,7 +309,7 @@ export function CropPanel() {
     if (Number.isNaN(parsed)) return
     const nextW = Math.min(8000, Math.max(0, Math.round(parsed)))
     setResizeWidth(nextW)
-    if (lockAspect && nextW > 0 && image.width > 0) {
+    if (lockAspect && nextW > 0 && image && image.width > 0) {
       setResizeHeight(Math.max(1, Math.round((nextW / image.width) * image.height)))
     }
   }
@@ -326,12 +324,13 @@ export function CropPanel() {
     if (Number.isNaN(parsed)) return
     const nextH = Math.min(8000, Math.max(0, Math.round(parsed)))
     setResizeHeight(nextH)
-    if (lockAspect && nextH > 0 && image.height > 0) {
+    if (lockAspect && nextH > 0 && image && image.height > 0) {
       setResizeWidth(Math.max(1, Math.round((nextH / image.height) * image.width)))
     }
   }
 
   const handleApplyResize = async () => {
+    if (!image) return
     const hasW = typeof resizeWidth === 'number' && resizeWidth >= 1
     const hasH = typeof resizeHeight === 'number' && resizeHeight >= 1
     if (!hasW && !hasH) {
@@ -396,7 +395,7 @@ export function CropPanel() {
           className="flex w-full cursor-pointer items-center justify-between text-xs font-semibold text-slate-800 dark:text-slate-100"
         >
           <span className="flex items-center gap-2">
-            <RotateCw className="h-3.5 w-3.5 text-indigo-600 dark:text-indigo-400" />
+            <RotateCw className="h-3.5 w-3.5 text-teal-600 dark:text-teal-400" />
             <span>Rotate &amp; Flip</span>
           </span>
           {showRotateFlip ? (
@@ -477,7 +476,7 @@ export function CropPanel() {
                     title="Double-click to reset"
                     className={`min-w-[32px] text-right text-[11px] tabular-nums ${
                       straighten !== 0
-                        ? 'font-semibold text-indigo-600 dark:text-indigo-400'
+                        ? 'font-semibold text-teal-600 dark:text-teal-400'
                         : 'font-medium text-slate-500 dark:text-slate-400'
                     }`}
                   >
@@ -509,34 +508,40 @@ export function CropPanel() {
                 ))}
               </div>
 
-              {/* Tick marks + centered range slider */}
+              {/* Tick marks + centered thin range slider */}
               <div className="relative flex flex-col">
-                <div className="relative mb-1 h-1.5 w-full">
+                <div className="relative mb-0.5 h-1.5 w-full">
                   {[0, 27.78, 50, 72.22, 100].map((pct) => (
                     <span
                       key={pct}
                       style={{ left: `${pct}%` }}
                       className={`absolute bottom-0 w-px -translate-x-1/2 bg-slate-300 dark:bg-slate-600 ${
-                        pct === 50 ? 'h-2' : 'h-1.5'
+                        pct === 50 ? 'h-1.5' : 'h-1'
                       }`}
                     />
                   ))}
                 </div>
 
-                <input
-                  id="crop-straighten"
-                  type="range"
-                  min={-45}
-                  max={45}
-                  step={1}
-                  value={straighten}
-                  onChange={(e) => setAdjustments({ straighten: Number(e.target.value) })}
-                  onDoubleClick={() => setAdjustments({ straighten: 0 })}
-                  style={{
-                    background: `linear-gradient(to right, var(--slider-track, #cbd5e1) 0%, var(--slider-track, #cbd5e1) ${fillLeft}%, #6366f1 ${fillLeft}%, #6366f1 ${fillRight}%, var(--slider-track, #cbd5e1) ${fillRight}%, var(--slider-track, #cbd5e1) 100%)`,
-                  }}
-                  className="editor-range h-1.5 w-full cursor-pointer appearance-none rounded-full"
-                />
+                <div className="relative flex h-5 items-center">
+                  <div
+                    aria-hidden="true"
+                    style={{
+                      background: `linear-gradient(to right, var(--slider-track, #cbd5e1) 0%, var(--slider-track, #cbd5e1) ${fillLeft}%, var(--accent-slider, #0d9488) ${fillLeft}%, var(--accent-slider, #0d9488) ${fillRight}%, var(--slider-track, #cbd5e1) ${fillRight}%, var(--slider-track, #cbd5e1) 100%)`,
+                    }}
+                    className="pointer-events-none absolute top-1/2 left-0 right-0 h-[2px] -translate-y-1/2 rounded-full"
+                  />
+                  <input
+                    id="crop-straighten"
+                    type="range"
+                    min={-45}
+                    max={45}
+                    step={1}
+                    value={straighten}
+                    onChange={(e) => setAdjustments({ straighten: Number(e.target.value) })}
+                    onDoubleClick={() => setAdjustments({ straighten: 0 })}
+                    className="editor-range relative z-10 h-5 w-full cursor-pointer appearance-none bg-transparent"
+                  />
+                </div>
               </div>
 
               {straighten !== 0 && (
@@ -545,7 +550,7 @@ export function CropPanel() {
                     type="button"
                     disabled={busy}
                     onClick={handleApplyStraighten}
-                    className="flex cursor-pointer items-center justify-center gap-1 rounded-lg bg-indigo-600 px-2.5 py-1.5 text-[11px] font-semibold text-white transition hover:bg-indigo-700 disabled:opacity-60"
+                    className="flex cursor-pointer items-center justify-center gap-1 rounded-lg bg-teal-600 px-2.5 py-1.5 text-[11px] font-semibold text-white transition hover:bg-teal-700 disabled:opacity-60"
                   >
                     <Check className="h-3 w-3" />
                     Apply
@@ -572,7 +577,7 @@ export function CropPanel() {
             Crop Shape
           </h2>
           {isCropping && cropRegion && (
-            <span className="tabular-nums text-[11px] font-semibold text-indigo-600 dark:text-indigo-400">
+            <span className="tabular-nums text-[11px] font-semibold text-teal-600 dark:text-teal-400">
               {cropTargetSize
                 ? `${cropTargetSize.width} × ${cropTargetSize.height}`
                 : `${cropRegion.width} × ${cropRegion.height}`}
@@ -594,7 +599,7 @@ export function CropPanel() {
                 }}
                 className={`flex cursor-pointer flex-col items-center justify-center gap-1.5 rounded-lg border px-1.5 py-2.5 text-[11px] font-medium transition ${
                   active
-                    ? 'border-indigo-500 bg-indigo-50 text-indigo-600 dark:border-indigo-500 dark:bg-indigo-500/15 dark:text-indigo-300'
+                    ? 'border-teal-500 bg-teal-50 text-teal-700 dark:border-teal-500 dark:bg-teal-500/15 dark:text-teal-300'
                     : selected
                       ? 'border-slate-300 bg-slate-100 text-slate-800 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-200'
                       : 'border-slate-200 bg-white text-slate-600 hover:border-slate-300 hover:bg-slate-50 dark:border-slate-800 dark:bg-slate-800/60 dark:text-slate-300 dark:hover:bg-slate-800'
@@ -640,7 +645,7 @@ export function CropPanel() {
                   }}
                   className={`cursor-pointer rounded-md border py-1.5 text-[11px] font-semibold transition ${
                     !cropTargetSize && cropAspect === preset.ratio
-                      ? 'border-indigo-500 bg-indigo-50 text-indigo-600 dark:bg-indigo-500/15 dark:text-indigo-300'
+                      ? 'border-teal-500 bg-teal-50 text-teal-700 dark:bg-teal-500/15 dark:text-teal-300'
                       : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50 dark:border-slate-800 dark:bg-slate-800/60 dark:text-slate-300 dark:hover:bg-slate-800'
                   }`}
                 >
@@ -677,7 +682,7 @@ export function CropPanel() {
                     onClick={() => handleSelectSocialPreset(preset)}
                     className={`flex cursor-pointer items-center justify-between gap-2 rounded-lg border px-2.5 py-2 text-left transition ${
                       isSelected
-                        ? 'border-indigo-500 bg-indigo-50 text-indigo-700 dark:bg-indigo-500/15 dark:text-indigo-300'
+                        ? 'border-teal-500 bg-teal-50 text-teal-700 dark:bg-teal-500/15 dark:text-teal-300'
                         : 'border-slate-200 bg-white text-slate-700 hover:border-slate-300 hover:bg-slate-50 dark:border-slate-800 dark:bg-slate-800/60 dark:text-slate-200 dark:hover:bg-slate-800'
                     }`}
                   >
@@ -706,10 +711,10 @@ export function CropPanel() {
                 id="crop-w"
                 type="number"
                 min={10}
-                max={image.width}
+                max={image?.width ?? 8000}
                 value={cropRegion.width}
                 onChange={(e) => handleCropDimensionChange('width', Number(e.target.value))}
-                className="h-8 w-full rounded-lg border border-slate-200 bg-white px-2 text-xs text-slate-900 focus:border-indigo-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                className="h-8 w-full rounded-lg border border-slate-200 bg-white px-2 text-xs text-slate-900 focus:border-teal-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
               />
             </div>
 
@@ -731,10 +736,10 @@ export function CropPanel() {
                 id="crop-h"
                 type="number"
                 min={10}
-                max={image.height}
+                max={image?.height ?? 8000}
                 value={cropRegion.height}
                 onChange={(e) => handleCropDimensionChange('height', Number(e.target.value))}
-                className="h-8 w-full rounded-lg border border-slate-200 bg-white px-2 text-xs text-slate-900 focus:border-indigo-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                className="h-8 w-full rounded-lg border border-slate-200 bg-white px-2 text-xs text-slate-900 focus:border-teal-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
               />
             </div>
           </div>
@@ -744,7 +749,7 @@ export function CropPanel() {
           <button
             type="button"
             onClick={() => setIsCropping(true)}
-            className="mt-1 w-full cursor-pointer rounded-lg bg-indigo-600 px-3 py-2 text-xs font-semibold text-white shadow-xs transition hover:bg-indigo-700"
+            className="mt-1 w-full cursor-pointer rounded-lg bg-teal-600 px-3 py-2 text-xs font-semibold text-white shadow-xs transition hover:bg-teal-700"
           >
             Start Crop
           </button>
@@ -754,7 +759,7 @@ export function CropPanel() {
               type="button"
               disabled={busy}
               onClick={handleApplyCrop}
-              className="flex cursor-pointer items-center justify-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-2 text-xs font-semibold text-white shadow-xs transition hover:bg-indigo-700 disabled:opacity-60"
+              className="flex cursor-pointer items-center justify-center gap-1.5 rounded-lg bg-teal-600 px-3 py-2 text-xs font-semibold text-white shadow-xs transition hover:bg-teal-700 disabled:opacity-60"
             >
               <Check className="h-3.5 w-3.5" />
               {cropTargetSize ? `Apply (${cropTargetSize.width}×${cropTargetSize.height})` : 'Apply'}
@@ -778,7 +783,7 @@ export function CropPanel() {
             Resize
           </h2>
           <span className="tabular-nums text-[11px] font-medium text-slate-400">
-            {image.width} × {image.height}
+            {image ? `${image.width} × ${image.height}` : '— × —'}
           </span>
         </div>
 
@@ -793,10 +798,10 @@ export function CropPanel() {
               type="number"
               min={1}
               max={8000}
-              placeholder={String(image.width)}
+              placeholder={image ? String(image.width) : '1080'}
               value={resizeWidth}
               onChange={(e) => handleResizeWidthInput(e.target.value)}
-              className="h-8 w-full rounded-lg border border-slate-200 bg-white px-2.5 text-xs text-slate-900 placeholder:text-slate-400 focus:border-indigo-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:placeholder:text-slate-500"
+              className="h-8 w-full rounded-lg border border-slate-200 bg-white px-2.5 text-xs text-slate-900 placeholder:text-slate-400 focus:border-teal-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:placeholder:text-slate-500"
             />
           </div>
 
@@ -807,7 +812,7 @@ export function CropPanel() {
             aria-label="Toggle aspect ratio lock"
             className={`flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-lg border transition ${
               lockAspect
-                ? 'border-indigo-500 bg-indigo-50 text-indigo-600 dark:bg-indigo-500/15 dark:text-indigo-300'
+                ? 'border-teal-500 bg-teal-50 text-teal-600 dark:bg-teal-500/15 dark:text-teal-300'
                 : 'border-slate-200 bg-white text-slate-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-400'
             }`}
           >
@@ -823,27 +828,41 @@ export function CropPanel() {
               type="number"
               min={1}
               max={8000}
-              placeholder={String(image.height)}
+              placeholder={image ? String(image.height) : '1080'}
               value={resizeHeight}
               onChange={(e) => handleResizeHeightInput(e.target.value)}
-              className="h-8 w-full rounded-lg border border-slate-200 bg-white px-2.5 text-xs text-slate-900 placeholder:text-slate-400 focus:border-indigo-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:placeholder:text-slate-500"
+              className="h-8 w-full rounded-lg border border-slate-200 bg-white px-2.5 text-xs text-slate-900 placeholder:text-slate-400 focus:border-teal-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:placeholder:text-slate-500"
             />
           </div>
         </div>
 
         <div className="grid grid-cols-4 gap-1.5">
           {[
-            { label: '50%', w: Math.round(image.width * 0.5), h: Math.round(image.height * 0.5) },
-            { label: '75%', w: Math.round(image.width * 0.75), h: Math.round(image.height * 0.75) },
+            {
+              label: '50%',
+              w: Math.round((image?.width ?? 1080) * 0.5),
+              h: Math.round((image?.height ?? 1080) * 0.5),
+            },
+            {
+              label: '75%',
+              w: Math.round((image?.width ?? 1080) * 0.75),
+              h: Math.round((image?.height ?? 1080) * 0.75),
+            },
             {
               label: '1080px',
               w: 1080,
-              h: image.width > 0 ? Math.max(1, Math.round((1080 / image.width) * image.height)) : image.height,
+              h:
+                image && image.width > 0
+                  ? Math.max(1, Math.round((1080 / image.width) * image.height))
+                  : 1080,
             },
             {
               label: '1920px',
               w: 1920,
-              h: image.width > 0 ? Math.max(1, Math.round((1920 / image.width) * image.height)) : image.height,
+              h:
+                image && image.width > 0
+                  ? Math.max(1, Math.round((1920 / image.width) * image.height))
+                  : 1920,
             },
           ].map((preset) => (
             <button
@@ -871,7 +890,7 @@ export function CropPanel() {
           type="button"
           disabled={busy}
           onClick={handleApplyResize}
-          className="w-full cursor-pointer rounded-lg bg-indigo-600 px-3 py-2 text-xs font-semibold text-white shadow-xs transition hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-50"
+          className="w-full cursor-pointer rounded-lg bg-teal-600 px-3 py-2 text-xs font-semibold text-white shadow-xs transition hover:bg-teal-700 disabled:cursor-not-allowed disabled:opacity-50"
         >
           {busy ? 'Resizing...' : 'Apply Resize'}
         </button>

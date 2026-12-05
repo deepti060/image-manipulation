@@ -56,7 +56,7 @@ export function LandingUpload() {
       onDrop={handleDrop}
       className={`mt-6 rounded-2xl border-2 border-dashed p-6 text-center transition sm:mt-8 sm:p-8 ${
         isDragging
-          ? 'border-indigo-500 bg-indigo-50/70 dark:bg-indigo-950/30'
+          ? 'border-teal-500 bg-teal-50/70 dark:bg-teal-950/30'
           : 'border-slate-300 bg-slate-50/70 dark:border-slate-700 dark:bg-slate-900/60'
       }`}
     >
@@ -77,7 +77,7 @@ export function LandingUpload() {
         type="button"
         disabled={loading}
         onClick={() => fileInputRef.current?.click()}
-        className="mt-5 inline-flex cursor-pointer items-center rounded-lg bg-indigo-600 px-6 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-indigo-700 disabled:opacity-60"
+        className="mt-5 inline-flex cursor-pointer items-center rounded-lg bg-teal-600 px-6 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-teal-700 disabled:opacity-60"
       >
         {loading ? 'Opening Editor...' : 'Upload Image'}
       </button>

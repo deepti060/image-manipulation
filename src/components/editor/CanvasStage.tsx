@@ -39,7 +39,7 @@ function computeLayout(
   viewportH: number,
   zoom: number | 'fit',
 ): CanvasLayout {
-  const padding = viewportW < 640 ? 20 : 64
+  const padding = viewportW < 640 ? 16 : 64
   const availW = Math.max(120, viewportW - padding)
   const availH = Math.max(120, viewportH - padding)
   const fitScale = Math.min(availW / imgWidth, availH / imgHeight, 1)
@@ -559,8 +559,8 @@ export function CanvasStage({
           cornerStyle: 'circle',
           cornerSize: 9,
           cornerColor: '#ffffff',
-          cornerStrokeColor: '#6366f1',
-          borderColor: '#6366f1',
+          cornerStrokeColor: '#0d9488',
+          borderColor: '#0d9488',
           borderScaleFactor: 1.5,
           transparentCorners: false,
           padding: 4,
@@ -650,10 +650,10 @@ export function CanvasStage({
           strokeWidth: 1,
           strokeDashArray: [4, 4],
           cornerColor: '#ffffff',
-          cornerStrokeColor: '#4f46e5',
+          cornerStrokeColor: '#0d9488',
           cornerStyle: 'circle',
           cornerSize: 10,
-          borderColor: 'rgba(99, 102, 241, 0.85)',
+          borderColor: 'rgba(13, 148, 136, 0.85)',
           transparentCorners: false,
           lockRotation: true,
           lockUniScaling: Boolean(cropAspect),
@@ -1055,7 +1055,7 @@ export function CanvasStage({
                 }}
                 className={`pointer-events-none absolute -translate-x-1/2 -translate-y-1/2 rounded-full border-2 shadow-sm ${
                   mosaicBrushMode === 'add'
-                    ? 'border-white ring-1 ring-indigo-600'
+                    ? 'border-white ring-1 ring-teal-600'
                     : 'border-rose-400 ring-1 ring-slate-900/60'
                 }`}
               />
@@ -1065,8 +1065,8 @@ export function CanvasStage({
       </div>
 
       {image && isMosaicMode && (
-        <div className="pointer-events-none sticky bottom-14 left-0 right-0 z-10 flex justify-center px-4">
-          <div className="rounded-full border border-indigo-200 bg-white/95 px-3 py-1 text-[11px] font-medium text-slate-700 shadow-sm backdrop-blur-md dark:border-indigo-500/40 dark:bg-slate-900/95 dark:text-slate-200">
+        <div className="pointer-events-none sticky bottom-12 left-0 right-0 z-10 flex justify-center px-3 sm:bottom-14 sm:px-4">
+          <div className="rounded-full border border-teal-200 bg-white/95 px-3 py-1 text-center text-[11px] font-medium text-slate-700 shadow-sm backdrop-blur-md dark:border-teal-500/40 dark:bg-slate-900/95 dark:text-slate-200">
             {mosaicApplying
               ? 'Applying mosaic...'
               : mosaicBrushMode === 'add'
@@ -1078,14 +1078,14 @@ export function CanvasStage({
 
       {/* Bottom Floating Workspace Controls: Image Specs, Compare, Zoom */}
       {image && (
-        <div className="pointer-events-none sticky bottom-2.5 left-0 right-0 z-10 flex items-center justify-between px-2.5 sm:bottom-3 sm:px-4">
+        <div className="pointer-events-none sticky bottom-2 left-0 right-0 z-10 flex items-center justify-center px-2 sm:bottom-3 sm:justify-between sm:px-4">
           <div className="pointer-events-auto hidden items-center gap-2 rounded-lg border border-slate-200/90 bg-white/90 px-2.5 py-1.5 text-[11px] font-medium text-slate-600 shadow-sm backdrop-blur-md dark:border-slate-800 dark:bg-slate-900/90 dark:text-slate-300 sm:flex">
             <span className="tabular-nums">
               {image.width} × {image.height} px
             </span>
           </div>
 
-          <div className="pointer-events-auto ml-auto flex items-center gap-1.5 rounded-lg border border-slate-200/90 bg-white/90 p-1 shadow-sm backdrop-blur-md dark:border-slate-800 dark:bg-slate-900/90">
+          <div className="pointer-events-auto flex items-center gap-1 rounded-full border border-slate-200/90 bg-white/95 px-1.5 py-0.5 shadow-sm backdrop-blur-md dark:border-slate-800 dark:bg-slate-900/95 sm:ml-auto sm:gap-1.5 sm:rounded-lg sm:p-1">
             {hasChanges && (
               <>
                 <button
@@ -1096,16 +1096,16 @@ export function CanvasStage({
                   onTouchStart={() => setIsComparing(true)}
                   onTouchEnd={() => setIsComparing(false)}
                   title="Hold to compare original"
-                  className={`flex h-7 cursor-pointer items-center gap-1.5 rounded-md px-2 text-[11px] font-semibold transition ${
+                  className={`flex h-6 cursor-pointer items-center gap-1 rounded-full px-2 text-[11px] font-semibold transition sm:h-7 sm:gap-1.5 sm:rounded-md ${
                     isComparing
-                      ? 'bg-indigo-600 text-white'
+                      ? 'bg-teal-600 text-white'
                       : 'text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800'
                   }`}
                 >
                   <Eye className="h-3.5 w-3.5" />
                   <span className="hidden sm:inline">Original</span>
                 </button>
-                <span className="h-4 w-px bg-slate-200 dark:bg-slate-700" />
+                <span className="h-3.5 w-px bg-slate-200 dark:bg-slate-700 sm:h-4" />
               </>
             )}
 
@@ -1114,7 +1114,7 @@ export function CanvasStage({
               onClick={() => stepZoom(-0.15)}
               title="Zoom out"
               aria-label="Zoom out"
-              className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-md text-slate-600 transition hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"
+              className="flex h-6 w-6 cursor-pointer items-center justify-center rounded-full text-slate-600 transition hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800 sm:h-7 sm:w-7 sm:rounded-md"
             >
               <Minus className="h-3.5 w-3.5" />
             </button>
@@ -1122,7 +1122,7 @@ export function CanvasStage({
               type="button"
               onClick={() => setZoom('fit')}
               title="Fit to screen"
-              className="flex h-7 min-w-[46px] cursor-pointer items-center justify-center rounded-md px-1.5 text-[11px] font-semibold tabular-nums text-slate-700 transition hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800"
+              className="flex h-6 min-w-[38px] cursor-pointer items-center justify-center rounded-full px-1 text-[11px] font-semibold tabular-nums text-slate-700 transition hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800 sm:h-7 sm:min-w-[46px] sm:rounded-md sm:px-1.5"
             >
               {zoom === 'fit' ? `Fit` : `${displayZoomPct}%`}
             </button>
@@ -1131,7 +1131,7 @@ export function CanvasStage({
               onClick={() => stepZoom(0.15)}
               title="Zoom in"
               aria-label="Zoom in"
-              className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-md text-slate-600 transition hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"
+              className="flex h-6 w-6 cursor-pointer items-center justify-center rounded-full text-slate-600 transition hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800 sm:h-7 sm:w-7 sm:rounded-md"
             >
               <Plus className="h-3.5 w-3.5" />
             </button>
@@ -1140,7 +1140,7 @@ export function CanvasStage({
               onClick={() => setZoom(zoom === 'fit' ? 1 : 'fit')}
               title={zoom === 'fit' ? 'View 100%' : 'Fit to screen'}
               aria-label="Toggle fit zoom"
-              className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-md text-slate-600 transition hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"
+              className="flex h-6 w-6 cursor-pointer items-center justify-center rounded-full text-slate-600 transition hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800 sm:h-7 sm:w-7 sm:rounded-md"
             >
               <Maximize2 className="h-3.5 w-3.5" />
             </button>
@@ -1151,12 +1151,12 @@ export function CanvasStage({
       {/* Empty State Upload Dropzone */}
       {!image && (
         <div
-          className={`absolute inset-0 flex flex-col items-center justify-center p-6 transition ${
-            isDraggingFile ? 'bg-indigo-50/70 dark:bg-indigo-950/30' : ''
+          className={`absolute inset-0 flex flex-col items-center justify-center p-4 transition sm:p-6 ${
+            isDraggingFile ? 'bg-teal-50/70 dark:bg-teal-950/30' : ''
           }`}
         >
-          <div className="flex max-w-sm flex-col items-center rounded-2xl border border-dashed border-slate-300 bg-white/90 p-8 text-center shadow-sm dark:border-slate-700 dark:bg-slate-900/90">
-            <div className="mb-3 flex h-11 w-11 items-center justify-center rounded-xl bg-indigo-50 text-indigo-600 dark:bg-indigo-950 dark:text-indigo-400">
+          <div className="flex max-w-sm flex-col items-center rounded-2xl border border-dashed border-slate-300 bg-white/90 p-6 text-center shadow-sm dark:border-slate-700 dark:bg-slate-900/90 sm:p-8">
+            <div className="mb-3 flex h-11 w-11 items-center justify-center rounded-xl bg-teal-50 text-teal-600 dark:bg-teal-950 dark:text-teal-400">
               <Upload className="h-5 w-5" />
             </div>
             <p className="text-sm font-semibold text-slate-900 dark:text-white">
@@ -1168,7 +1168,7 @@ export function CanvasStage({
             <button
               type="button"
               onClick={onUploadClick}
-              className="mt-5 cursor-pointer rounded-lg bg-indigo-600 px-5 py-2.5 text-xs font-semibold text-white shadow-xs transition hover:bg-indigo-700"
+              className="mt-5 cursor-pointer rounded-lg bg-teal-600 px-5 py-2.5 text-xs font-semibold text-white shadow-xs transition hover:bg-teal-700"
             >
               Upload Image
             </button>

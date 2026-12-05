@@ -178,12 +178,10 @@ export function FramesPanel() {
   const [openCategory, setOpenCategory] = useState<FrameCategoryId | null>(null)
   const [applying, setApplying] = useState(false)
 
-  if (!image) return null
-
   const isActive = frame.style !== 'none'
 
   const handleApply = async () => {
-    if (!hasPendingAdjustments(adjustments, filter, frame) || applying) return
+    if (!image || !hasPendingAdjustments(adjustments, filter, frame) || applying) return
     setApplying(true)
     try {
       const nextSrc = await renderProcessedDataUrl(
@@ -220,7 +218,7 @@ export function FramesPanel() {
           <button
             type="button"
             onClick={resetFrame}
-            className="flex cursor-pointer items-center gap-1 text-[11px] font-medium text-slate-500 transition hover:text-indigo-600 dark:text-slate-400 dark:hover:text-indigo-400"
+            className="flex cursor-pointer items-center gap-1 text-[11px] font-medium text-slate-500 transition hover:text-teal-600 dark:text-slate-400 dark:hover:text-teal-400"
           >
             <RotateCcw className="h-3 w-3" />
             Remove
@@ -257,7 +255,7 @@ export function FramesPanel() {
                       <span
                         className={`text-xs font-semibold ${
                           hasActiveInCat
-                            ? 'text-indigo-600 dark:text-indigo-400'
+                            ? 'text-teal-600 dark:text-teal-400'
                             : 'text-slate-700 dark:text-slate-200'
                         }`}
                       >
@@ -290,7 +288,7 @@ export function FramesPanel() {
                               }
                               className={`flex cursor-pointer flex-col items-center justify-center gap-1 rounded-lg border p-2 transition ${
                                 selected
-                                  ? 'border-indigo-500 bg-indigo-50/70 ring-1 ring-indigo-500/40 dark:bg-indigo-500/15'
+                                  ? 'border-teal-500 bg-teal-50/70 ring-1 ring-teal-500/40 dark:bg-teal-500/15'
                                   : 'border-slate-200 bg-slate-50/50 hover:border-slate-300 dark:border-slate-800 dark:bg-[#171a23] dark:hover:border-slate-600'
                               }`}
                             >
@@ -345,7 +343,7 @@ export function FramesPanel() {
                               type="button"
                               disabled={applying}
                               onClick={handleApply}
-                              className="cursor-pointer rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white shadow-xs transition hover:bg-indigo-700 disabled:opacity-60"
+                              className="cursor-pointer rounded-lg bg-teal-600 px-3 py-1.5 text-xs font-semibold text-white shadow-xs transition hover:bg-teal-700 disabled:opacity-60"
                             >
                               {applying ? 'Applying...' : 'Apply'}
                             </button>

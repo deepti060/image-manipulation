@@ -51,11 +51,11 @@ export function RangeSlider({
 
   const trackBackground =
     fillEnd > fillStart
-      ? `linear-gradient(to right, transparent 0%, transparent ${fillStart}%, #6366f1 ${fillStart}%, #6366f1 ${fillEnd}%, transparent ${fillEnd}%, transparent 100%), ${baseTrack}`
+      ? `linear-gradient(to right, transparent 0%, transparent ${fillStart}%, var(--accent-slider, #0d9488) ${fillStart}%, var(--accent-slider, #0d9488) ${fillEnd}%, transparent ${fillEnd}%, transparent 100%), ${baseTrack}`
       : baseTrack
 
   return (
-    <div className="group flex flex-col gap-1.5">
+    <div className="group flex flex-col gap-1">
       <div className="flex items-center justify-between text-xs">
         <label
           htmlFor={id}
@@ -82,9 +82,9 @@ export function RangeSlider({
           <span
             onDoubleClick={onReset}
             title={onReset ? 'Double-click to reset' : undefined}
-            className={`min-w-[38px] rounded-md px-1.5 py-0.5 text-center text-[11px] tabular-nums transition ${
+            className={`min-w-[36px] rounded-md px-1.5 py-0.5 text-center text-[11px] tabular-nums transition ${
               isModified
-                ? 'bg-indigo-50 font-semibold text-indigo-600 dark:bg-indigo-500/15 dark:text-indigo-300'
+                ? 'bg-teal-50 font-semibold text-teal-700 dark:bg-teal-500/15 dark:text-teal-300'
                 : 'font-medium text-slate-400 dark:text-slate-500'
             }`}
           >
@@ -94,12 +94,17 @@ export function RangeSlider({
         </div>
       </div>
 
-      <div className="relative flex items-center">
+      <div className="relative flex h-5 items-center">
+        <div
+          aria-hidden="true"
+          style={{ background: trackBackground }}
+          className="pointer-events-none absolute top-1/2 left-0 right-0 h-[2px] -translate-y-1/2 rounded-full"
+        />
         {isBipolar && (
           <span
             aria-hidden="true"
             style={{ left: `${zeroPct}%` }}
-            className="pointer-events-none absolute top-1/2 h-2.5 w-0.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-slate-300 dark:bg-slate-600"
+            className="pointer-events-none absolute top-1/2 h-2 w-px -translate-x-1/2 -translate-y-1/2 rounded-full bg-slate-300 dark:bg-slate-600"
           />
         )}
         <input
@@ -113,8 +118,7 @@ export function RangeSlider({
           onPointerDown={onInteractionStart}
           onPointerUp={onInteractionEnd}
           onDoubleClick={onReset}
-          style={{ background: trackBackground }}
-          className="editor-range relative z-10 h-1.5 w-full cursor-pointer appearance-none rounded-full"
+          className="editor-range relative z-10 h-5 w-full cursor-pointer appearance-none bg-transparent"
         />
       </div>
     </div>
