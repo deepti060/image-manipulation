@@ -60,6 +60,7 @@ type EditorStore = {
   cropCornerRadius: number
   cropRegion: CropRegion | null
   cropTargetSize: CropTargetSize | null
+  cropResetTick: number
 
   // Mosaic brush state
   isMosaicMode: boolean
@@ -147,6 +148,7 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
   cropCornerRadius: 16,
   cropRegion: null,
   cropTargetSize: null,
+  cropResetTick: 0,
 
   isMosaicMode: false,
   mosaicPattern: 'square',
@@ -264,23 +266,44 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
     set((state) => ({
       cropShape,
       cropTargetSize: null,
+      cropRegion: null,
+      cropResetTick: state.cropResetTick + 1,
       cropAspect: isAspectLockedCropShape(cropShape)
         ? 1
         : cropShape === 'freeform'
           ? null
-          : state.cropAspect,
+          : (cropShape === 'rectangle' || cropShape === 'ellipse') &&
+              (state.cropAspect === null || state.cropAspect === 1)
+            ? 3 / 2
+            : state.cropAspect,
     })),
 
-  setCropAspect: (cropAspect) => set({ cropAspect, cropTargetSize: null }),
+  setCropAspect: (cropAspect) =>
+    set((state) => ({
+      cropAspect,
+      cropTargetSize: null,
+      cropRegion: null,
+      cropResetTick: state.cropResetTick + 1,
+      cropShape:
+        cropAspect !== 1 && isAspectLockedCropShape(state.cropShape)
+          ? state.cropShape === 'circle'
+            ? 'ellipse'
+            : cropAspect === null
+              ? 'freeform'
+              : 'rectangle'
+          : state.cropShape,
+    })),
   setCropCornerRadius: (cropCornerRadius) => set({ cropCornerRadius }),
   setCropRegion: (cropRegion) => set({ cropRegion }),
   setCropTargetSize: (cropTargetSize) =>
-    set({
+    set((state) => ({
       cropTargetSize,
       cropShape: 'rectangle',
       cropAspect: cropTargetSize ? cropTargetSize.width / cropTargetSize.height : null,
+      cropRegion: null,
+      cropResetTick: state.cropResetTick + 1,
       isCropping: true,
-    }),
+    })),
 
   setIsMosaicMode: (isMosaicMode) =>
     set((state) => ({
