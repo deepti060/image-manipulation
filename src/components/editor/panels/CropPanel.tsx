@@ -20,7 +20,6 @@ import {
   CROP_ASPECT_PRESETS,
   CROP_SHAPE_OPTIONS,
   getCropShapeSvgPath,
-  isAspectLockedCropShape,
   SOCIAL_CROP_PRESETS,
 } from '@/lib/cropShapes'
 import { cropImageByShape } from '@/lib/imageProcessing/crop'
@@ -170,8 +169,6 @@ export function CropPanel() {
     }
   }, [image])
 
-  const aspectLockedByShape = isAspectLockedCropShape(cropShape)
-
   const handleRotateQuick = async (degrees: 90 | -90) => {
     if (!image || busy) return
     setBusy(true)
@@ -268,10 +265,21 @@ export function CropPanel() {
     if (cropAspect) {
       if (dim === 'width') nextH = Math.max(10, Math.round(nextW / cropAspect))
       else nextW = Math.max(10, Math.round(nextH * cropAspect))
+
+      if (nextW > image.width || nextH > image.height) {
+        const s = Math.min(image.width / nextW, image.height / nextH)
+        nextW = Math.min(image.width, Math.max(10, Math.round(nextW * s)))
+        nextH = Math.min(image.height, Math.max(10, Math.round(nextW / cropAspect)))
+        if (nextH >= image.height) {
+          nextH = image.height
+          nextW = Math.min(image.width, Math.max(10, Math.round(nextH * cropAspect)))
+        }
+      }
+    } else {
+      nextW = Math.min(image.width, nextW)
+      nextH = Math.min(image.height, nextH)
     }
 
-    nextW = Math.min(image.width, nextW)
-    nextH = Math.min(image.height, nextH)
     const nextX = Math.min(cropRegion.x, Math.max(0, image.width - nextW))
     const nextY = Math.min(cropRegion.y, Math.max(0, image.height - nextH))
     setCropRegion({ x: nextX, y: nextY, width: nextW, height: nextH })
@@ -279,19 +287,22 @@ export function CropPanel() {
 
   const handleSwapCropDimensions = () => {
     if (!image || !cropRegion) return
-    const nextW = Math.min(image.width, Math.max(10, cropRegion.height))
-    const nextH = Math.min(image.height, Math.max(10, cropRegion.width))
-    const nextX = Math.min(cropRegion.x, Math.max(0, image.width - nextW))
-    const nextY = Math.min(cropRegion.y, Math.max(0, image.height - nextH))
     if (cropTargetSize) {
       setCropTargetSize({
         ...cropTargetSize,
         width: cropTargetSize.height,
         height: cropTargetSize.width,
       })
-    } else if (cropAspect) {
-      setCropAspect(1 / cropAspect)
+      return
     }
+    if (cropAspect) {
+      setCropAspect(1 / cropAspect)
+      return
+    }
+    const nextW = Math.min(image.width, Math.max(10, cropRegion.height))
+    const nextH = Math.min(image.height, Math.max(10, cropRegion.width))
+    const nextX = Math.max(0, Math.round((image.width - nextW) / 2))
+    const nextY = Math.max(0, Math.round((image.height - nextH) / 2))
     setCropRegion({ x: nextX, y: nextY, width: nextW, height: nextH })
   }
 
@@ -578,9 +589,7 @@ export function CropPanel() {
           </h2>
           {isCropping && cropRegion && (
             <span className="tabular-nums text-[11px] font-semibold text-teal-600 dark:text-teal-400">
-              {cropTargetSize
-                ? `${cropTargetSize.width} × ${cropTargetSize.height}`
-                : `${cropRegion.width} × ${cropRegion.height}`}
+              {`${cropRegion.width} × ${cropRegion.height}`}
             </span>
           )}
         </div>
@@ -629,32 +638,30 @@ export function CropPanel() {
         )}
 
         {/* Aspect Ratio Presets */}
-        {!aspectLockedByShape && (
-          <div className="flex flex-col gap-1.5 pt-1">
-            <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
-              Aspect Ratio
-            </span>
-            <div className="grid grid-cols-5 gap-1">
-              {CROP_ASPECT_PRESETS.map((preset) => (
-                <button
-                  key={preset.id}
-                  type="button"
-                  onClick={() => {
-                    setCropAspect(preset.ratio)
-                    if (!isCropping) setIsCropping(true)
-                  }}
-                  className={`cursor-pointer rounded-md border py-1.5 text-[11px] font-semibold transition ${
-                    !cropTargetSize && cropAspect === preset.ratio
-                      ? 'border-teal-500 bg-teal-50 text-teal-700 dark:bg-teal-500/15 dark:text-teal-300'
-                      : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50 dark:border-slate-800 dark:bg-slate-800/60 dark:text-slate-300 dark:hover:bg-slate-800'
-                  }`}
-                >
-                  {preset.label}
-                </button>
-              ))}
-            </div>
+        <div className="flex flex-col gap-1.5 pt-1">
+          <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+            Aspect Ratio
+          </span>
+          <div className="grid grid-cols-5 gap-1">
+            {CROP_ASPECT_PRESETS.map((preset) => (
+              <button
+                key={preset.id}
+                type="button"
+                onClick={() => {
+                  setCropAspect(preset.ratio)
+                  if (!isCropping) setIsCropping(true)
+                }}
+                className={`cursor-pointer rounded-md border py-1.5 text-[11px] font-semibold transition ${
+                  !cropTargetSize && cropAspect === preset.ratio
+                    ? 'border-teal-500 bg-teal-50 text-teal-700 dark:bg-teal-500/15 dark:text-teal-300'
+                    : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50 dark:border-slate-800 dark:bg-slate-800/60 dark:text-slate-300 dark:hover:bg-slate-800'
+                }`}
+              >
+                {preset.label}
+              </button>
+            ))}
           </div>
-        )}
+        </div>
 
         {/* Platform / Social Media Crop Sizes */}
         <div className="flex flex-col gap-2 border-t border-slate-200 pt-3 dark:border-slate-800">

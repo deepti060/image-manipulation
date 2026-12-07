@@ -1,4 +1,4 @@
-import type { CropShapeType, CropTargetSize } from '@/types/editor'
+import type { CropRegion, CropShapeType, CropTargetSize } from '@/types/editor'
 
 export type CropShapeOption = {
   id: CropShapeType
@@ -7,14 +7,16 @@ export type CropShapeOption = {
 
 export const SOCIAL_CROP_PRESETS: CropTargetSize[] = [
   { id: 'whatsapp-dp', label: 'WhatsApp DP', width: 500, height: 500 },
-  { id: 'instagram-post', label: 'Instagram Post', width: 1080, height: 1350 },
-  { id: 'instagram-story', label: 'Instagram Story', width: 1080, height: 1920 },
-  { id: 'wallpaper', label: 'Wallpaper', width: 1920, height: 1080 },
+  { id: 'instagram-post', label: 'Instagram Post (Portrait)', width: 1080, height: 1350 },
+  { id: 'instagram-post-square', label: 'Instagram Post (Square)', width: 1080, height: 1080 },
+  { id: 'instagram-story', label: 'Instagram Story / Reel', width: 1080, height: 1920 },
   { id: 'youtube-thumb', label: 'YouTube Thumbnail', width: 1280, height: 720 },
-  { id: 'facebook-post', label: 'Facebook Post', width: 940, height: 788 },
-  { id: 'facebook-cover', label: 'Facebook Cover', width: 820, height: 312 },
-  { id: 'mobile-wallpaper', label: 'Mobile Wallpaper', width: 1080, height: 2340 },
-  { id: 'pinterest-post', label: 'Pinterest Post', width: 750, height: 1120 },
+  { id: 'facebook-post', label: 'Facebook Post (Portrait)', width: 1080, height: 1350 },
+  { id: 'facebook-post-square', label: 'Facebook Post (Square)', width: 1080, height: 1080 },
+  { id: 'facebook-cover', label: 'Facebook Cover', width: 851, height: 315 },
+  { id: 'pinterest-post', label: 'Pinterest Post', width: 1000, height: 1500 },
+  { id: 'wallpaper', label: 'Desktop Wallpaper', width: 1920, height: 1080 },
+  { id: 'mobile-wallpaper', label: 'Mobile Wallpaper', width: 1080, height: 1920 },
 ]
 
 export const CROP_SHAPE_OPTIONS: CropShapeOption[] = [
@@ -50,6 +52,59 @@ export function isAspectLockedCropShape(shape: CropShapeType): boolean {
 
 export function isRectangularCropShape(shape: CropShapeType): boolean {
   return shape === 'freeform' || shape === 'rectangle' || shape === 'square'
+}
+
+/**
+ * Computes a centered crop region in original image pixel coordinates,
+ * clamping to the original image dimensions while preserving the requested aspect ratio.
+ */
+export function computeCenteredCropRegion(
+  imgWidth: number,
+  imgHeight: number,
+  cropAspect: number | null,
+  cropTargetSize: CropTargetSize | null = null,
+): CropRegion {
+  const ow = Math.max(1, Math.round(imgWidth))
+  const oh = Math.max(1, Math.round(imgHeight))
+
+  let width: number
+  let height: number
+
+  if (cropTargetSize) {
+    const scale = Math.min(1, ow / cropTargetSize.width, oh / cropTargetSize.height)
+    width = Math.min(ow, Math.max(1, Math.round(cropTargetSize.width * scale)))
+    height = Math.min(oh, Math.max(1, Math.round(cropTargetSize.height * scale)))
+  } else if (cropAspect === null) {
+    width = Math.min(ow, Math.max(1, Math.round(ow * 0.95)))
+    height = Math.min(oh, Math.max(1, Math.round(oh * 0.95)))
+  } else if (Math.abs(cropAspect - 1) < 1e-6) {
+    const side = Math.min(ow, oh, Math.max(1, Math.round((ow + oh) / 4)))
+    width = side
+    height = side
+  } else if (cropAspect > 1) {
+    width = Math.min(ow, Math.max(1, Math.round(ow * 0.75)))
+    height = Math.max(1, Math.round(width / cropAspect))
+    if (width > ow || height > oh) {
+      const scale = Math.min(ow / width, oh / height)
+      width = Math.min(ow, Math.max(1, Math.round(width * scale)))
+      height = Math.min(oh, Math.max(1, Math.round(width / cropAspect)))
+    }
+  } else {
+    height = Math.min(oh, Math.max(1, Math.round(oh * 0.75)))
+    width = Math.max(1, Math.round(height * cropAspect))
+    if (width > ow || height > oh) {
+      const scale = Math.min(ow / width, oh / height)
+      height = Math.min(oh, Math.max(1, Math.round(height * scale)))
+      width = Math.min(ow, Math.max(1, Math.round(height * cropAspect)))
+    }
+  }
+
+  return {
+    x: Math.max(0, Math.round((ow - width) / 2)),
+    y: Math.max(0, Math.round((oh - height) / 2)),
+    width,
+    height,
+  }
 }
 
 type Pt = { x: number; y: number }

@@ -10,7 +10,11 @@ import {
   Textbox,
   type FabricObject,
 } from 'fabric'
-import { getCropShapeSvgPath, isRectangularCropShape } from '@/lib/cropShapes'
+import {
+  computeCenteredCropRegion,
+  getCropShapeSvgPath,
+  isRectangularCropShape,
+} from '@/lib/cropShapes'
 import { hasPendingAdjustments } from '@/lib/imageProcessing/adjustments'
 import { applyMosaicWithMask, generateMosaicCanvas } from '@/lib/imageProcessing/mosaic'
 import { loadHtmlImage } from '@/lib/imageProcessing/transforms'
@@ -78,6 +82,8 @@ export function CanvasStage({
   const cropAspect = useEditorStore((s) => s.cropAspect)
   const cropCornerRadius = useEditorStore((s) => s.cropCornerRadius)
   const cropRegion = useEditorStore((s) => s.cropRegion)
+  const cropTargetSize = useEditorStore((s) => s.cropTargetSize)
+  const cropResetTick = useEditorStore((s) => s.cropResetTick)
   const zoom = useEditorStore((s) => s.zoom)
   const isComparing = useEditorStore((s) => s.isComparing)
 
@@ -614,28 +620,28 @@ export function CanvasStage({
             setCropRegion(syncedRegion)
           }
         } else {
-          cropW = Math.max(32, layout.displayWidth * 0.8)
-          cropH = Math.max(32, layout.displayHeight * 0.8)
+          const initialRegion = computeCenteredCropRegion(
+            image.width,
+            image.height,
+            cropAspect,
+            cropTargetSize,
+          )
+          cropW = Math.min(layout.displayWidth, Math.max(20, initialRegion.width * layout.scale))
+          cropH = Math.min(layout.displayHeight, Math.max(20, initialRegion.height * layout.scale))
           if (cropAspect) {
             cropH = cropW / cropAspect
-            if (cropH > layout.displayHeight * 0.85) {
-              cropH = layout.displayHeight * 0.85
+            if (cropH > layout.displayHeight) {
+              cropH = layout.displayHeight
               cropW = cropH * cropAspect
             }
-            if (cropW > layout.displayWidth * 0.85) {
-              cropW = layout.displayWidth * 0.85
+            if (cropW > layout.displayWidth) {
+              cropW = layout.displayWidth
               cropH = cropW / cropAspect
             }
           }
           cropLeft = layout.left + (layout.displayWidth - cropW) / 2
           cropTop = layout.top + (layout.displayHeight - cropH) / 2
 
-          const initialRegion: CropRegion = {
-            x: Math.round((cropLeft - layout.left) / layout.scale),
-            y: Math.round((cropTop - layout.top) / layout.scale),
-            width: Math.max(1, Math.round(cropW / layout.scale)),
-            height: Math.max(1, Math.round(cropH / layout.scale)),
-          }
           lastCommittedCropRef.current = JSON.stringify(initialRegion)
           setCropRegion(initialRegion)
         }
@@ -698,6 +704,7 @@ export function CanvasStage({
     cropShape,
     cropAspect,
     cropCornerRadius,
+    cropResetTick,
   ])
 
   const redrawMosaicOverlay = useCallback(() => {
