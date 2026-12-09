@@ -88,6 +88,9 @@ export type ImageAdjustments = {
   sharpness: number // 0 to 100 (0 default)
   detail: number // 0 to 100 (0 default)
   gradation: number // -100 to 100 (0 default)
+  grainIntensity: number // 0 to 100 (0 default)
+  grainRoughness: number // 0 to 100 (50 default)
+  vignette: number // 0 to 100 (0 default)
   blur: number // 0 to 20 (0 default)
   opacity: number // 10 to 100 (100 default)
   invert: boolean // false default
@@ -208,6 +211,9 @@ export const DEFAULT_ADJUSTMENTS: ImageAdjustments = {
   sharpness: 0,
   detail: 0,
   gradation: 0,
+  grainIntensity: 0,
+  grainRoughness: 50,
+  vignette: 0,
   blur: 0,
   opacity: 100,
   invert: false,

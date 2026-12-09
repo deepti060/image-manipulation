@@ -26,9 +26,11 @@ declare module 'lucide-react' {
   export const Download: LucideIcon
   export const Eraser: LucideIcon
   export const Eye: LucideIcon
+  export const Film: LucideIcon
   export const FlaskConical: LucideIcon
   export const FlipHorizontal2: LucideIcon
   export const FlipVertical2: LucideIcon
+  export const Focus: LucideIcon
   export const Frame: LucideIcon
   export const Grid3x3: LucideIcon
   export const Heart: LucideIcon
