@@ -1,7 +1,7 @@
 'use client'
 
 import type { Canvas as FabricCanvas } from 'fabric'
-import { useCallback, useRef, useState, type ChangeEvent } from 'react'
+import { useCallback, useEffect, useRef, useState, type ChangeEvent } from 'react'
 import { CanvasStage } from '@/components/editor/CanvasStage'
 import { EditorHeader } from '@/components/editor/EditorHeader'
 import { EditorSidebar } from '@/components/editor/EditorSidebar'
@@ -10,7 +10,7 @@ import { useEditorShortcuts } from '@/hooks/useEditorShortcuts'
 import { cropImageByShape } from '@/lib/imageProcessing/crop'
 import { exportComposition, loadHtmlImage } from '@/lib/imageProcessing/transforms'
 import { useEditorStore } from '@/store/editorStore'
-import type { ExportFormat } from '@/types/editor'
+import type { EditorTab, ExportFormat } from '@/types/editor'
 
 export function ImageEditor() {
   const image = useEditorStore((s) => s.image)
@@ -25,10 +25,27 @@ export function ImageEditor() {
   const cropTargetSize = useEditorStore((s) => s.cropTargetSize)
   const loadImage = useEditorStore((s) => s.loadImage)
   const setIsCropping = useEditorStore((s) => s.setIsCropping)
+  const setActiveTab = useEditorStore((s) => s.setActiveTab)
   const commitState = useEditorStore((s) => s.commitState)
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search)
+    const tab = params.get('tab') as EditorTab | null
+    if (
+      tab === 'crop' ||
+      tab === 'adjust' ||
+      tab === 'filters' ||
+      tab === 'frames' ||
+      tab === 'text' ||
+      tab === 'shapes'
+    ) {
+      setActiveTab(tab)
+    }
+  }, [setActiveTab])
 
   const [exportFormat, setExportFormat] = useState<ExportFormat>('png')
   const [isExporting, setIsExporting] = useState(false)
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
 
   const fileInputRef = useRef<HTMLInputElement | null>(null)
   const fabricRef = useRef<FabricCanvas | null>(null)
@@ -137,13 +154,20 @@ export function ImageEditor() {
       <EditorHeader
         exportFormat={exportFormat}
         isExporting={isExporting}
+        mobileMenuOpen={mobileMenuOpen}
+        onToggleMobileMenu={() => setMobileMenuOpen((v) => !v)}
         onFormatChange={setExportFormat}
         onUploadClick={() => fileInputRef.current?.click()}
         onDownload={handleDownload}
       />
 
       <div className="flex min-h-0 flex-1 flex-col-reverse overflow-hidden md:flex-row">
-        <EditorSidebar onUploadClick={() => fileInputRef.current?.click()} />
+        <EditorSidebar
+          mobileMenuOpen={mobileMenuOpen}
+          onOpenMobileMenu={() => setMobileMenuOpen(true)}
+          onCloseMobileMenu={() => setMobileMenuOpen(false)}
+          onUploadClick={() => fileInputRef.current?.click()}
+        />
         <CanvasStage
           fabricRef={fabricRef}
           previewSrc={previewSrc}

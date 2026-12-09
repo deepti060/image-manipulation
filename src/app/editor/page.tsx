@@ -2,7 +2,7 @@ import type { Metadata } from 'next'
 import { ImageEditor } from '@/components/ImageEditor'
 
 export const metadata: Metadata = {
-  title: 'Image Editor',
+  title: 'PIXORA Studio',
 }
 
 export default function EditorPage() {
