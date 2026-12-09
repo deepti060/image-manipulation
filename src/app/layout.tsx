@@ -3,9 +3,10 @@ import type { ReactNode } from 'react'
 import './globals.css'
 
 export const metadata: Metadata = {
-  title: 'Image Editor',
-  applicationName: 'Image Editor',
-  description: 'Browser-based image editor with crop, resize, rotate, flip, text, and export.',
+  title: 'PIXORA — Crop, Edit & AI Photo Studio',
+  applicationName: 'PIXORA',
+  description:
+    'Browser-based photo cropping and editing studio with custom shapes, resize, rotate, filters, text, and AI tools.',
   icons: {
     icon: '/favicon.svg',
   },

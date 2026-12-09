@@ -6,6 +6,8 @@ import {
   ChevronDown,
   ChevronUp,
   Eraser,
+  Film,
+  Focus,
   Grid3x3,
   Palette,
   RotateCcw,
@@ -76,6 +78,15 @@ const DETAIL_CONTROLS: SliderField[] = [
 const STRUCTURE_CONTROLS: SliderField[] = [
   { key: 'detail', label: 'Detail', min: 0, max: 100, defaultValue: 0 },
   { key: 'gradation', label: 'Gradation', min: -100, max: 100, defaultValue: 0 },
+]
+
+const VIGNETTE_CONTROLS: SliderField[] = [
+  { key: 'vignette', label: 'Intensity', min: 0, max: 100, defaultValue: 0 },
+]
+
+const FILM_GRAIN_CONTROLS: SliderField[] = [
+  { key: 'grainIntensity', label: 'Intensity', min: 0, max: 100, defaultValue: 0, unit: '%' },
+  { key: 'grainRoughness', label: 'Roughness', min: 0, max: 100, defaultValue: 50, unit: '%' },
 ]
 
 const MOSAIC_PATTERNS: Array<{ id: MosaicPattern; label: string }> = [
@@ -284,6 +295,8 @@ export function AdjustmentsPanel() {
     color: true,
     detail: false,
     structure: true,
+    vignette: true,
+    filmGrain: true,
   })
 
   const lightCount = countModified(LIGHT_CONTROLS, adjustments)
@@ -291,7 +304,10 @@ export function AdjustmentsPanel() {
   const detailCount =
     countModified(DETAIL_CONTROLS, adjustments) + (adjustments.invert ? 1 : 0)
   const structureCount = countModified(STRUCTURE_CONTROLS, adjustments)
-  const totalAdjCount = lightCount + colorCount + detailCount + structureCount
+  const vignetteCount = countModified(VIGNETTE_CONTROLS, adjustments)
+  const filmGrainCount = countModified(FILM_GRAIN_CONTROLS, adjustments)
+  const totalAdjCount =
+    lightCount + colorCount + detailCount + structureCount + vignetteCount + filmGrainCount
 
   const handleApply = async () => {
     if (!image || !hasPendingAdjustments(adjustments, filter, frame) || applying) return
@@ -442,6 +458,30 @@ export function AdjustmentsPanel() {
         onResetSection={() => resetFields(STRUCTURE_CONTROLS, setAdjustments)}
       >
         {renderSliderGroup(STRUCTURE_CONTROLS)}
+      </SectionCard>
+
+      {/* Vignette */}
+      <SectionCard
+        title="Vignette"
+        icon={<Focus className="h-3.5 w-3.5" />}
+        open={openSections.vignette}
+        onToggle={() => setOpenSections((s) => ({ ...s, vignette: !s.vignette }))}
+        activeCount={vignetteCount}
+        onResetSection={() => resetFields(VIGNETTE_CONTROLS, setAdjustments)}
+      >
+        {renderSliderGroup(VIGNETTE_CONTROLS)}
+      </SectionCard>
+
+      {/* Film Grain */}
+      <SectionCard
+        title="Film Grain"
+        icon={<Film className="h-3.5 w-3.5" />}
+        open={openSections.filmGrain}
+        onToggle={() => setOpenSections((s) => ({ ...s, filmGrain: !s.filmGrain }))}
+        activeCount={filmGrainCount}
+        onResetSection={() => resetFields(FILM_GRAIN_CONTROLS, setAdjustments)}
+      >
+        {renderSliderGroup(FILM_GRAIN_CONTROLS)}
       </SectionCard>
 
       {/* Mosaic */}
