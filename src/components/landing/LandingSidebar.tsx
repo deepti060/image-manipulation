@@ -198,7 +198,7 @@ export function LandingSidebar({
 
           <Link
             href="/editor"
-            onClick={onCloseMobile}
+            prefetch
             title="PIXORA Studio"
             className={`flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-xs font-medium text-slate-600 transition hover:bg-slate-100 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800/80 dark:hover:text-white ${
               collapsed && !isDrawer ? 'justify-center' : ''
@@ -334,7 +334,7 @@ export function LandingSidebar({
                         <Link
                           key={item.id}
                           href={`/editor?tab=${item.id}`}
-                          onClick={onCloseMobile}
+                          prefetch
                           className="group flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-xs font-medium text-slate-700 transition hover:bg-teal-50/80 hover:text-teal-700 dark:text-slate-300 dark:hover:bg-teal-500/15 dark:hover:text-teal-300"
                         >
                           <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-lg bg-slate-100 text-slate-500 transition group-hover:bg-teal-100 group-hover:text-teal-700 dark:bg-slate-800 dark:text-slate-400 dark:group-hover:bg-teal-500/20 dark:group-hover:text-teal-300">
@@ -367,7 +367,7 @@ export function LandingSidebar({
             </p>
             <Link
               href="/editor"
-              onClick={onCloseMobile}
+              prefetch
               className="mt-2.5 inline-flex w-full items-center justify-center rounded-xl bg-teal-600 px-3 py-2 text-xs font-bold text-white shadow-xs transition hover:bg-teal-700"
             >
               Open Full Editor &rarr;

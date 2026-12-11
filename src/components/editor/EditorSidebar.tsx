@@ -9,7 +9,6 @@ import {
   FlaskConical,
   Frame,
   Home,
-  Menu,
   Shapes,
   SlidersHorizontal,
   Type,
@@ -108,18 +107,24 @@ export function EditorSidebar({
 
   return (
     <aside className="relative flex w-full shrink-0 flex-col-reverse bg-transparent md:h-auto md:w-auto md:flex-row md:border-r md:border-slate-200 md:bg-white dark:md:border-slate-800 dark:md:bg-[#161922]">
-      {/* Navigation Rail: vertical left rail on tablet/desktop (mobile uses top hamburger menu) */}
+      {/* Navigation Rail: horizontal bottom bar on mobile, vertical left rail on tablet/desktop */}
       <nav
         aria-label="Editor tools"
-        className="hidden shrink-0 md:flex md:w-[68px] md:flex-col md:gap-1 md:overflow-y-auto md:border-r md:border-slate-200 md:bg-slate-50/95 md:px-1.5 md:py-3 dark:md:border-slate-800 dark:md:bg-[#11131a] lg:w-[74px]"
+        className="flex w-full shrink-0 items-center justify-around border-t border-slate-200 bg-white/95 px-1 py-1.5 pb-[max(0.375rem,env(safe-area-inset-bottom))] backdrop-blur-md dark:border-slate-800 dark:bg-[#11131a]/95 md:w-[68px] md:flex-col md:justify-start md:gap-1 md:overflow-y-auto md:border-t-0 md:border-r md:bg-slate-50/95 md:px-1.5 md:py-3 dark:md:bg-[#11131a] lg:w-[74px]"
       >
         {NAV_TABS.map(({ id, label, Icon }) => {
-          const isDesktopActive = activeTab === id && !collapsed
+          const isTabActive = activeTab === id && !collapsed
           return (
             <button
               key={id}
               type="button"
               onClick={() => {
+                if (!image) {
+                  setActiveTab(id)
+                  setCollapsed(false)
+                  setShowUploadPrompt(true)
+                  return
+                }
                 if (activeTab === id) {
                   setCollapsed((v) => !v)
                 } else {
@@ -127,48 +132,28 @@ export function EditorSidebar({
                   if (collapsed) setCollapsed(false)
                 }
               }}
-              className={`group flex cursor-pointer flex-col items-center justify-center gap-1 rounded-xl py-2 transition ${
-                isDesktopActive
+              className={`group flex min-w-0 flex-1 cursor-pointer flex-col items-center justify-center gap-0.5 rounded-xl py-1 transition md:flex-none md:gap-1 md:py-2 ${
+                isTabActive
                   ? 'text-teal-600 dark:text-teal-400'
                   : 'text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100'
               }`}
             >
               <span
-                className={`flex h-10 w-10 items-center justify-center rounded-xl transition ${
-                  isDesktopActive
+                className={`flex h-7 w-9 items-center justify-center rounded-lg transition md:h-10 md:w-10 md:rounded-xl ${
+                  isTabActive
                     ? 'bg-teal-600 text-white shadow-xs dark:bg-teal-500 dark:text-white'
                     : 'group-hover:bg-slate-200/70 dark:group-hover:bg-slate-800/80'
                 }`}
               >
-                <Icon className="h-5 w-5" strokeWidth={1.8} />
+                <Icon className="h-[18px] w-[18px] md:h-5 md:w-5" strokeWidth={1.8} />
               </span>
-              <span className="text-[11px] font-semibold tracking-tight">{label}</span>
+              <span className="max-w-full truncate px-0.5 text-[10px] font-semibold tracking-tight md:text-[11px]">
+                {label}
+              </span>
             </button>
           )
         })}
       </nav>
-
-      {/* Mobile Reopen Pill when tool panel is collapsed */}
-      {image && collapsed && (
-        <div className="flex items-center justify-between border-t border-slate-200 bg-white/95 px-3 py-2 backdrop-blur-md dark:border-slate-800 dark:bg-[#14171f]/95 md:hidden">
-          <button
-            type="button"
-            onClick={() => setCollapsed(false)}
-            className="flex cursor-pointer items-center gap-2 rounded-lg bg-teal-50 px-3 py-1.5 text-xs font-semibold text-teal-700 dark:bg-teal-500/15 dark:text-teal-300"
-          >
-            <ActiveIcon className="h-3.5 w-3.5" />
-            <span>Open {activeTabMeta.label}</span>
-          </button>
-          <button
-            type="button"
-            onClick={onOpenMobileMenu}
-            className="flex cursor-pointer items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-700 dark:border-slate-700 dark:text-slate-200"
-          >
-            <Menu className="h-3.5 w-3.5" />
-            <span>All Tools</span>
-          </button>
-        </div>
-      )}
 
       {/* Mobile Fotor-Style Clean Tools Menu (opens from header hamburger icon) */}
       {mobileMenuOpen && (
@@ -341,7 +326,7 @@ export function EditorSidebar({
               if (!image) setShowUploadPrompt(true)
             }}
             className={`editor-scrollbar overflow-y-auto p-3.5 sm:p-4 md:h-auto md:max-h-none md:flex-1 ${
-              mobileExpanded ? 'h-[52dvh] max-h-[460px]' : 'h-[33dvh] max-h-[280px]'
+              mobileExpanded ? 'h-[46dvh] max-h-[420px]' : 'h-[28dvh] max-h-[240px]'
             } ${!image ? 'cursor-pointer' : ''}`}
           >
             <div

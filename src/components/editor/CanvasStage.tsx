@@ -1,6 +1,7 @@
 'use client'
 
-import { Eye, Maximize2, Minus, Plus, Upload } from 'lucide-react'
+import { Eye, Maximize2, Minus, Plus } from 'lucide-react'
+import { EmptyUploadStage } from './EmptyUploadStage'
 import { useCallback, useEffect, useRef, useState, type DragEvent } from 'react'
 import {
   Canvas as FabricCanvas,
@@ -60,17 +61,22 @@ function computeLayout(
 type CanvasStageProps = {
   fabricRef: React.MutableRefObject<FabricCanvas | null>
   previewSrc: string | null
+  loadingSampleSrc: string | null
   onUploadClick: () => void
   onDropFile: (file: File) => void
+  onSelectSample: (src: string) => void
 }
 
 export function CanvasStage({
   fabricRef,
   previewSrc,
+  loadingSampleSrc,
   onUploadClick,
   onDropFile,
+  onSelectSample,
 }: CanvasStageProps) {
   const image = useEditorStore((s) => s.image)
+  const activeTab = useEditorStore((s) => s.activeTab)
   const texts = useEditorStore((s) => s.texts)
   const shapes = useEditorStore((s) => s.shapes)
   const adjustments = useEditorStore((s) => s.adjustments)
@@ -999,7 +1005,7 @@ export function CanvasStage({
       className="relative min-h-0 min-w-0 flex-1 overflow-auto bg-slate-100 dark:bg-[#0b0d12]"
     >
       <div
-        className="relative mx-auto"
+        className={image ? 'relative mx-auto' : 'hidden'}
         style={{ width: overlaySize.width, height: overlaySize.height }}
       >
         <canvas ref={canvasElRef} className="block" />
@@ -1157,30 +1163,13 @@ export function CanvasStage({
 
       {/* Empty State Upload Dropzone */}
       {!image && (
-        <div
-          className={`absolute inset-0 flex flex-col items-center justify-center p-4 transition sm:p-6 ${
-            isDraggingFile ? 'bg-teal-50/70 dark:bg-teal-950/30' : ''
-          }`}
-        >
-          <div className="flex max-w-sm flex-col items-center rounded-2xl border border-dashed border-slate-300 bg-white/90 p-6 text-center shadow-sm dark:border-slate-700 dark:bg-slate-900/90 sm:p-8">
-            <div className="mb-3 flex h-11 w-11 items-center justify-center rounded-xl bg-teal-50 text-teal-600 dark:bg-teal-950 dark:text-teal-400">
-              <Upload className="h-5 w-5" />
-            </div>
-            <p className="text-sm font-semibold text-slate-900 dark:text-white">
-              Open an image to start editing
-            </p>
-            <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-              Drag and drop a PNG, JPG, or WEBP file here, or click to browse.
-            </p>
-            <button
-              type="button"
-              onClick={onUploadClick}
-              className="mt-5 cursor-pointer rounded-lg bg-teal-600 px-5 py-2.5 text-xs font-semibold text-white shadow-xs transition hover:bg-teal-700"
-            >
-              Upload Image
-            </button>
-          </div>
-        </div>
+        <EmptyUploadStage
+          activeTab={activeTab}
+          isDraggingFile={isDraggingFile}
+          loadingSampleSrc={loadingSampleSrc}
+          onUploadClick={onUploadClick}
+          onSelectSample={onSelectSample}
+        />
       )}
     </div>
   )
