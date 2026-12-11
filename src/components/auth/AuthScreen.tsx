@@ -78,7 +78,7 @@ export function AuthScreen({ initialMode = 'signin', onAuthenticated }: AuthScre
               PIXORA
             </span>
             <span className="block text-[10px] font-medium tracking-wide text-slate-500 dark:text-slate-400">
-              Crop &bull; Edit &bull; Enhance
+              Edit &bull; Enhance &bull; Transform
             </span>
           </div>
         </Link>
@@ -89,8 +89,8 @@ export function AuthScreen({ initialMode = 'signin', onAuthenticated }: AuthScre
       {/* Main Split Auth Layout */}
       <main className="relative z-10 mx-auto flex w-full max-w-7xl flex-1 items-center px-4 pb-10 pt-2 sm:px-8 lg:py-8">
         <div className="grid w-full items-center gap-8 lg:grid-cols-12 lg:gap-12">
-          {/* Left Marketing / Visual Column */}
-          <div className="order-2 flex flex-col items-start lg:order-1 lg:col-span-6 xl:col-span-7">
+          {/* Left Marketing / Visual Column (desktop only) */}
+          <div className="hidden flex-col items-start lg:order-1 lg:col-span-6 lg:flex xl:col-span-7">
             <span className="inline-flex items-center gap-1.5 rounded-full border border-teal-200 bg-white/90 px-3 py-1 text-xs font-semibold text-teal-700 shadow-2xs dark:border-teal-500/30 dark:bg-teal-950/50 dark:text-teal-300">
               <Sparkles className="h-3.5 w-3.5 text-amber-500" />
               Powerful AI Studio

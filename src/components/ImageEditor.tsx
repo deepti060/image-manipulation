@@ -46,6 +46,7 @@ export function ImageEditor() {
   const [exportFormat, setExportFormat] = useState<ExportFormat>('png')
   const [isExporting, setIsExporting] = useState(false)
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
+  const [loadingSampleSrc, setLoadingSampleSrc] = useState<string | null>(null)
 
   const fileInputRef = useRef<HTMLInputElement | null>(null)
   const fabricRef = useRef<FabricCanvas | null>(null)
@@ -118,6 +119,20 @@ export function ImageEditor() {
     e.target.value = ''
   }
 
+  const handleSampleImage = useCallback(
+    async (src: string) => {
+      if (loadingSampleSrc) return
+      setLoadingSampleSrc(src)
+      try {
+        const img = await loadHtmlImage(src)
+        loadImage({ src, width: img.naturalWidth, height: img.naturalHeight }, Boolean(image))
+      } finally {
+        setLoadingSampleSrc(null)
+      }
+    },
+    [image, loadImage, loadingSampleSrc],
+  )
+
   const handleDownload = async () => {
     if (!image || isExporting) return
     setIsExporting(true)
@@ -171,8 +186,10 @@ export function ImageEditor() {
         <CanvasStage
           fabricRef={fabricRef}
           previewSrc={previewSrc}
+          loadingSampleSrc={loadingSampleSrc}
           onUploadClick={() => fileInputRef.current?.click()}
           onDropFile={handleFile}
+          onSelectSample={handleSampleImage}
         />
       </div>
     </main>

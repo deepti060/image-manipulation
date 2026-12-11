@@ -26,6 +26,7 @@ import {
   Zap,
 } from 'lucide-react'
 import Link from 'next/link'
+import { useRouter } from 'next/navigation'
 import { useEffect, useRef, useState } from 'react'
 import { BrandLogo } from '@/components/BrandLogo'
 import { ThemeToggle } from '@/components/ThemeToggle'
@@ -85,10 +86,12 @@ function getStudioTabIcon(tab: EditorTab) {
 }
 
 export function LandingPage() {
+  const router = useRouter()
   const user = useAuthStore((s) => s.user)
   const signOut = useAuthStore((s) => s.signOut)
 
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false)
+  const [navigatingToStudio, setNavigatingToStudio] = useState(false)
   const [mobileMenuView, setMobileMenuView] = useState<
     'root' | 'studio' | 'ai' | 'face' | 'enhance'
   >('root')
@@ -97,6 +100,10 @@ export function LandingPage() {
   const [demoOpen, setDemoOpen] = useState(false)
   const [openDropdown, setOpenDropdown] = useState<'ai' | 'editor' | 'user' | null>(null)
   const headerRef = useRef<HTMLElement | null>(null)
+
+  useEffect(() => {
+    router.prefetch('/editor')
+  }, [router])
 
   useEffect(() => {
     if (!openDropdown) return
@@ -179,7 +186,7 @@ export function LandingPage() {
                   PIXORA
                 </span>
                 <span className="hidden text-[10px] font-medium text-slate-500 dark:text-slate-400 sm:block">
-                  Crop &bull; Edit &bull; Enhance
+                  Edit &bull; Enhance &bull; Transform
                 </span>
               </span>
             </button>
@@ -433,10 +440,11 @@ export function LandingPage() {
               <div className="p-4">
                 <Link
                   href="/editor"
-                  onClick={closeMobileMenu}
+                  prefetch
+                  onClick={() => setNavigatingToStudio(true)}
                   className="flex w-full items-center justify-center gap-2 rounded-xl bg-teal-600 px-4 py-3 text-sm font-bold text-white shadow-sm transition hover:bg-teal-700"
                 >
-                  <span>Open PIXORA Studio</span>
+                  <span>{navigatingToStudio ? 'Opening PIXORA Studio...' : 'Open PIXORA Studio'}</span>
                   <ArrowRight className="h-4 w-4" />
                 </Link>
               </div>
@@ -470,7 +478,7 @@ export function LandingPage() {
                       <Link
                         key={item.id}
                         href={`/editor?tab=${item.id}`}
-                        onClick={closeMobileMenu}
+                        prefetch
                         className="flex items-center justify-between px-5 py-3.5 transition hover:bg-teal-50/60 dark:hover:bg-teal-500/10"
                       >
                         <div className="min-w-0 pr-3">
@@ -1085,7 +1093,7 @@ export function LandingPage() {
                         PIXORA
                       </span>
                       <span className="block text-[10px] font-medium text-teal-700 dark:text-teal-400">
-                        Crop &bull; Edit &bull; Enhance
+                        Edit &bull; Enhance &bull; Transform
                       </span>
                     </span>
                   </button>
