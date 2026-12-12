@@ -169,7 +169,7 @@ export function DashboardPage() {
   const colorize = toolById('bw-to-color')
 
   return (
-    <div className="font-design min-h-dvh overflow-x-hidden bg-[#f5fcfc] text-ink dark:bg-[#0b0e14] dark:text-slate-100">
+    <div className="font-design min-h-dvh overflow-x-clip bg-[#f5fcfc] text-ink dark:bg-[#0b0e14] dark:text-slate-100">
       <SiteHeader page="dashboard" onSelectTool={setSelectedTool} />
 
       <div className="flex">

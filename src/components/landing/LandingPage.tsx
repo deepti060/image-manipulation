@@ -107,7 +107,7 @@ export function LandingPage() {
   }, [])
 
   return (
-    <div className="font-design min-h-dvh overflow-x-hidden bg-white text-ink dark:bg-[#0b0e14] dark:text-slate-100">
+    <div className="font-design min-h-dvh overflow-x-clip bg-white text-ink dark:bg-[#0b0e14] dark:text-slate-100">
       <SiteHeader page="home" onSelectTool={setSelectedTool} onScrollTo={scrollToSection} />
 
       <main className="min-w-0">
