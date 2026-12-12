@@ -54,15 +54,24 @@ export function SiteHeader({ page, onSelectTool, onScrollTo }: SiteHeaderProps) 
   const [navigatingToStudio, setNavigatingToStudio] = useState(false)
   const headerRef = useRef<HTMLElement | null>(null)
 
+  const closeMobile = () => {
+    setMobileOpen(false)
+    setMobileView('root')
+    setNavigatingToStudio(false)
+  }
+
   useEffect(() => {
-    if (!openMenu) return
+    if (!openMenu && !mobileOpen) return
     const onPointerDown = (e: PointerEvent) => {
-      if (headerRef.current && !headerRef.current.contains(e.target as Node)) {
+      if (openMenu && headerRef.current && !headerRef.current.contains(e.target as Node)) {
         setOpenMenu(null)
       }
     }
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setOpenMenu(null)
+      if (e.key === 'Escape') {
+        setOpenMenu(null)
+        if (mobileOpen) closeMobile()
+      }
     }
     window.addEventListener('pointerdown', onPointerDown)
     window.addEventListener('keydown', onKeyDown)
@@ -70,12 +79,21 @@ export function SiteHeader({ page, onSelectTool, onScrollTo }: SiteHeaderProps) 
       window.removeEventListener('pointerdown', onPointerDown)
       window.removeEventListener('keydown', onKeyDown)
     }
-  }, [openMenu])
+  }, [openMenu, mobileOpen])
 
-  const closeMobile = () => {
-    setMobileOpen(false)
-    setMobileView('root')
-  }
+  useEffect(() => {
+    if (!mobileOpen) return
+    const prevOverflow = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
+    const onResize = () => {
+      if (window.innerWidth >= 768) closeMobile()
+    }
+    window.addEventListener('resize', onResize)
+    return () => {
+      document.body.style.overflow = prevOverflow
+      window.removeEventListener('resize', onResize)
+    }
+  }, [mobileOpen])
 
   const goToSection = (id: string) => {
     setOpenMenu(null)
@@ -120,25 +138,25 @@ export function SiteHeader({ page, onSelectTool, onScrollTo }: SiteHeaderProps) 
         className="sticky top-0 z-40 border-b border-brand-100/70 bg-white/95 backdrop-blur-md dark:border-slate-800 dark:bg-[#10141d]/95"
       >
       <div
-        className={`flex h-[68px] items-center justify-between gap-3 px-4 sm:px-6 lg:h-[76px] ${
+        className={`flex h-[68px] items-center justify-between gap-2 px-3 sm:gap-3 sm:px-6 lg:h-[76px] ${
           page === 'home' ? 'mx-auto max-w-[1400px] lg:px-8' : 'lg:px-6'
         }`}
       >
         {/* Left: logo */}
-        <div className="flex min-w-0 shrink-0 items-center lg:w-[210px] xl:w-[238px]">
+        <div className="flex min-w-0 shrink items-center lg:w-[210px] lg:shrink-0 xl:w-[238px]">
           {page === 'home' ? (
-            <button type="button" onClick={goHome} aria-label={`${SITE_NAME} home`}>
+            <button type="button" onClick={goHome} aria-label={`${SITE_NAME} home`} className="min-w-0 max-w-full">
               <SiteLogo name={SITE_NAME} tagline={SITE_TAGLINE} />
             </button>
           ) : (
-            <Link href="/" aria-label={`${SITE_NAME} home page`}>
+            <Link href="/" aria-label={`${SITE_NAME} home page`} className="min-w-0 max-w-full">
               <SiteLogo name={SITE_NAME} tagline={SITE_TAGLINE} />
             </Link>
           )}
         </div>
 
         {/* Center: nav */}
-        <nav className="relative hidden h-full flex-1 items-stretch justify-start md:flex">
+        <nav className="relative hidden h-full min-w-0 flex-1 items-stretch justify-start md:flex">
           <button
             type="button"
             onClick={goHome}
@@ -162,7 +180,7 @@ export function SiteHeader({ page, onSelectTool, onScrollTo }: SiteHeaderProps) 
               <ChevronDown className="h-3.5 w-3.5" />
             </button>
             {openMenu === 'ai' && (
-              <div className={`${DROPDOWN_PANEL} grid w-[min(440px,90vw)] grid-cols-2 gap-1 p-2.5`}>
+              <div className={`${DROPDOWN_PANEL} grid w-[min(440px,calc(100vw-2rem))] grid-cols-2 gap-1 p-2.5`}>
                 {AI_TOOLS.map((tool) => (
                   <button
                     key={tool.id}
@@ -258,7 +276,7 @@ export function SiteHeader({ page, onSelectTool, onScrollTo }: SiteHeaderProps) 
 
         {/* Right: theme + account + mobile menu */}
         <div className="ml-auto flex shrink-0 items-center gap-1.5 sm:gap-3 md:ml-0">
-          <ThemeToggle className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-full border border-slate-200 bg-white text-ink shadow-sm transition hover:bg-brand-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700 sm:h-10 sm:w-10" />
+          <ThemeToggle className="flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-full border border-slate-200 bg-white text-ink shadow-sm transition hover:bg-brand-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700 sm:h-10 sm:w-10" />
 
           {user ? (
             <div className="relative">
@@ -280,7 +298,7 @@ export function SiteHeader({ page, onSelectTool, onScrollTo }: SiteHeaderProps) 
               </button>
 
               {openMenu === 'user' && (
-                <div className="absolute right-0 top-full z-50 mt-2 w-56 rounded-2xl border border-slate-200 bg-white p-2 shadow-xl dark:border-slate-700 dark:bg-slate-900">
+                <div className="absolute right-0 top-full z-50 mt-2 w-56 max-w-[calc(100vw-1.5rem)] rounded-2xl border border-slate-200 bg-white p-2 shadow-xl dark:border-slate-700 dark:bg-slate-900">
                   <div className="border-b border-slate-100 px-3 py-2 dark:border-slate-800">
                     <p className="truncate text-xs font-bold text-slate-900 dark:text-white">
                       {user.name}
@@ -324,7 +342,7 @@ export function SiteHeader({ page, onSelectTool, onScrollTo }: SiteHeaderProps) 
           ) : (
             <Link
               href="/login"
-              className="inline-flex h-8 items-center rounded-full bg-brand-600 px-3 text-xs font-bold text-white shadow-sm shadow-brand-700/20 transition hover:bg-brand-700 sm:h-10 sm:px-5 sm:text-sm"
+              className="inline-flex h-8 shrink-0 items-center whitespace-nowrap rounded-full bg-brand-600 px-3 text-xs font-bold text-white shadow-sm shadow-brand-700/20 transition hover:bg-brand-700 sm:h-10 sm:px-5 sm:text-sm"
             >
               Sign In
             </Link>
@@ -347,8 +365,9 @@ export function SiteHeader({ page, onSelectTool, onScrollTo }: SiteHeaderProps) 
       {mobileOpen && (
         <div
           role="dialog"
+          aria-modal="true"
           aria-label="Mobile navigation menu"
-          className="fixed inset-x-0 bottom-0 top-[68px] z-40 overflow-y-auto border-t border-slate-200 bg-white dark:border-slate-800 dark:bg-[#10141d] md:hidden"
+          className="fixed inset-x-0 bottom-0 top-[68px] z-40 overflow-y-auto overscroll-contain border-t border-slate-200 bg-white dark:border-slate-800 dark:bg-[#10141d] md:hidden"
         >
           {mobileView === 'root' ? (
             <div className="divide-y divide-slate-100 dark:divide-slate-800/80">
