@@ -82,12 +82,12 @@ export const FRAME_CATEGORIES: FrameCategoryGroup[] = [
     label: 'Polaroid',
     section: 'Classic',
     options: [
-      { id: 'polaroid', label: 'Classic', category: 'polaroid', defaultColor: '#ffffff', previewKind: 'polaroid' },
-      { id: 'polaroid-cream', label: 'Vintage Cream', category: 'polaroid', defaultColor: '#fef3c7', previewKind: 'polaroid' },
-      { id: 'polaroid-dark', label: 'Black Instant', category: 'polaroid', defaultColor: '#18181b', previewKind: 'polaroid' },
-      { id: 'polaroid-wide', label: 'Wide Film', category: 'polaroid', defaultColor: '#f8fafc', previewKind: 'polaroid' },
-      { id: 'polaroid-blush', label: 'Blush', category: 'polaroid', defaultColor: '#fce7f3', previewKind: 'polaroid' },
-      { id: 'polaroid-mint', label: 'Mint', category: 'polaroid', defaultColor: '#d1fae5', previewKind: 'polaroid' },
+      { id: 'polaroid', label: 'Classic', category: 'polaroid', defaultColor: '#ffffff', accentColor: '#d1d5db', previewKind: 'polaroid' },
+      { id: 'polaroid-cream', label: 'Vintage Cream', category: 'polaroid', defaultColor: '#fef3c7', accentColor: '#e5d3a7', previewKind: 'polaroid' },
+      { id: 'polaroid-dark', label: 'Black Instant', category: 'polaroid', defaultColor: '#18181b', accentColor: '#3f3f46', previewKind: 'polaroid' },
+      { id: 'polaroid-wide', label: 'Wide Film', category: 'polaroid', defaultColor: '#f8fafc', accentColor: '#cbd5e1', previewKind: 'polaroid' },
+      { id: 'polaroid-blush', label: 'Blush', category: 'polaroid', defaultColor: '#fce7f3', accentColor: '#fbcfe8', previewKind: 'polaroid' },
+      { id: 'polaroid-mint', label: 'Mint', category: 'polaroid', defaultColor: '#22c55e', accentColor: '#d1d5db', previewKind: 'polaroid' },
     ],
   },
   {
@@ -435,21 +435,75 @@ export function applyFrameToCanvas(
     return out
   }
 
-  // Polaroid variants
+  // Polaroid variants (Outer Size, Inner Size, Corner Radius, Caption Size, Outer & Inner Color)
   if (style.startsWith('polaroid')) {
     ctx.fillStyle = frame.color
     ctx.fillRect(0, 0, w, h)
-    const side = Math.max(6, baseT)
-    const bottom = Math.max(side * 2, Math.round(baseT * (style === 'polaroid-wide' ? 2.4 : 3.2)))
-    const iw = Math.max(1, w - side * 2)
-    const ih = Math.max(1, h - side - bottom)
-    ctx.drawImage(sourceCanvas, side, side, iw, ih)
+
+    const outerPx = Math.round((Math.max(0, frame.outerSize) / 100) * minDim * 0.14)
+    const innerPx = Math.round((Math.max(0, frame.innerSize) / 100) * minDim * 0.045)
+    const captionPx = Math.round((Math.max(0, frame.captionSize) / 160) * minDim * 0.12)
+
+    const matLeft = Math.min(outerPx, Math.floor(w * 0.35))
+    const matTop = Math.min(outerPx, Math.floor(h * 0.3))
+    const matRight = matLeft
+    const matBottom = Math.min(outerPx + captionPx, Math.floor(h * 0.52))
+
+    const matW = Math.max(1, w - matLeft - matRight)
+    const matH = Math.max(1, h - matTop - matBottom)
+
+    const safeInner = Math.min(innerPx, Math.floor(matW * 0.25), Math.floor(matH * 0.25))
+    const photoX = matLeft + safeInner
+    const photoY = matTop + safeInner
+    const photoW = Math.max(1, matW - safeInner * 2)
+    const photoH = Math.max(1, matH - safeInner * 2)
+    const photoRadius = Math.min(
+      photoW / 2,
+      photoH / 2,
+      (Math.min(photoW, photoH) * Math.max(0, frame.polaroidRadius)) / 200,
+    )
+
+    // Draw inner border mat behind the photo cutout
+    if (safeInner > 0) {
+      ctx.save()
+      ctx.fillStyle = frame.innerColor
+      if (photoRadius > 0) {
+        ctx.beginPath()
+        ctx.roundRect(matLeft, matTop, matW, matH, photoRadius + safeInner * 0.35)
+        ctx.fill()
+      } else {
+        ctx.fillRect(matLeft, matTop, matW, matH)
+      }
+      ctx.restore()
+    }
+
+    // Draw photo clipped to Corner Radius
     ctx.save()
-    ctx.strokeStyle = contrastLine
-    ctx.globalAlpha = 0.2
-    ctx.lineWidth = Math.max(1, lineW * 0.8)
-    ctx.strokeRect(side, side, iw, ih)
+    ctx.beginPath()
+    if (photoRadius > 0) {
+      ctx.roundRect(photoX, photoY, photoW, photoH, photoRadius)
+    } else {
+      ctx.rect(photoX, photoY, photoW, photoH)
+    }
+    ctx.clip()
+    ctx.drawImage(sourceCanvas, photoX, photoY, photoW, photoH)
     ctx.restore()
+
+    // Subtle hairline separator if inner border is 0 so light frames stay defined
+    if (safeInner === 0) {
+      ctx.save()
+      ctx.strokeStyle = contrastLine
+      ctx.globalAlpha = 0.2
+      ctx.lineWidth = Math.max(1, lineW * 0.8)
+      if (photoRadius > 0) {
+        ctx.beginPath()
+        ctx.roundRect(photoX, photoY, photoW, photoH, photoRadius)
+        ctx.stroke()
+      } else {
+        ctx.strokeRect(photoX, photoY, photoW, photoH)
+      }
+      ctx.restore()
+    }
     return out
   }
 
