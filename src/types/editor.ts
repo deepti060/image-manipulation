@@ -170,6 +170,11 @@ export type FrameSettings = {
   color: string
   thickness: number // percentage 2 to 18 of image min dimension
   cornerRadius: number // 0 to 40
+  outerSize: number // 0 to 100 (Polaroid outer frame size)
+  innerSize: number // 0 to 100 (Polaroid inner mat size)
+  polaroidRadius: number // 0 to 100 (Polaroid photo corner radius)
+  captionSize: number // 0 to 240 (Polaroid bottom caption height)
+  innerColor: string // Polaroid inner border color
 }
 
 export type EditorSnapshot = {
@@ -238,4 +243,9 @@ export const DEFAULT_FRAME: FrameSettings = {
   color: '#ffffff',
   thickness: 6,
   cornerRadius: 12,
+  outerSize: 40,
+  innerSize: 20,
+  polaroidRadius: 0,
+  captionSize: 160,
+  innerColor: '#d1d5db',
 }

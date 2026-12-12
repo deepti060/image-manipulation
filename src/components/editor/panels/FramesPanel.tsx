@@ -36,6 +36,15 @@ const FRAME_COLORS = [
   '#5c3a21',
 ]
 
+const POLAROID_PALETTE = [
+  '#ffffff',
+  '#d1d5db',
+  '#0f172a',
+  '#3b82f6',
+  '#22c55e',
+  '#eab308',
+]
+
 function FrameThumbIcon({ option, size = 'md' }: { option: FrameOption; size?: 'sm' | 'md' }) {
   const cls = size === 'sm' ? 'h-8 w-8' : 'h-12 w-12'
   const base = option.defaultColor ?? '#e2e8f0'
@@ -239,6 +248,7 @@ export function FramesPanel() {
               const isOpen = openCategory === category.id
               const hasActiveInCat = category.options.some((o) => o.id === frame.style)
               const coverOption = category.options[0]
+              const isPolaroidCategory = category.id === 'polaroid'
 
               return (
                 <div
@@ -247,7 +257,21 @@ export function FramesPanel() {
                 >
                   <button
                     type="button"
-                    onClick={() => setOpenCategory((prev) => (prev === category.id ? null : category.id))}
+                    onClick={() => {
+                      const nextOpen = isOpen ? null : category.id
+                      setOpenCategory(nextOpen)
+                      if (nextOpen === 'polaroid' && !frame.style.startsWith('polaroid')) {
+                        setFrame({
+                          style: 'polaroid',
+                          color: DEFAULT_FRAME.color,
+                          innerColor: DEFAULT_FRAME.innerColor,
+                          outerSize: DEFAULT_FRAME.outerSize,
+                          innerSize: DEFAULT_FRAME.innerSize,
+                          polaroidRadius: DEFAULT_FRAME.polaroidRadius,
+                          captionSize: DEFAULT_FRAME.captionSize,
+                        })
+                      }
+                    }}
                     className="flex w-full cursor-pointer items-center justify-between p-2 text-left transition hover:bg-slate-50 dark:hover:bg-slate-800/70"
                   >
                     <div className="flex items-center gap-2.5">
@@ -284,6 +308,12 @@ export function FramesPanel() {
                                 setFrame({
                                   style: opt.id,
                                   color: opt.defaultColor ?? frame.color,
+                                  ...(isPolaroidCategory
+                                    ? {
+                                        innerColor: opt.accentColor ?? DEFAULT_FRAME.innerColor,
+                                        captionSize: opt.id === 'polaroid-wide' ? 120 : 160,
+                                      }
+                                    : {}),
                                 })
                               }
                               className={`flex cursor-pointer flex-col items-center justify-center gap-1 rounded-lg border p-2 transition ${
@@ -303,39 +333,107 @@ export function FramesPanel() {
 
                       {hasActiveInCat && (
                         <div className="flex flex-col gap-3 border-t border-slate-100 pt-3 dark:border-slate-800">
-                          <ColorPickerGrid
-                            label="Frame Color"
-                            value={frame.color}
-                            palette={FRAME_COLORS}
-                            onChange={(color) => setFrame({ color })}
-                          />
+                          {isPolaroidCategory ? (
+                            <>
+                              <RangeSlider
+                                id="polaroid-outer-size"
+                                label="Outer Size"
+                                min={0}
+                                max={100}
+                                value={frame.outerSize}
+                                defaultValue={DEFAULT_FRAME.outerSize}
+                                onChange={(outerSize) => setFrame({ outerSize })}
+                                onReset={() => setFrame({ outerSize: DEFAULT_FRAME.outerSize })}
+                              />
 
-                          <RangeSlider
-                            id="frame-thickness"
-                            label="Border Size"
-                            min={2}
-                            max={18}
-                            value={frame.thickness}
-                            defaultValue={DEFAULT_FRAME.thickness}
-                            unit="%"
-                            onChange={(thickness) => setFrame({ thickness })}
-                            onReset={() => setFrame({ thickness: DEFAULT_FRAME.thickness })}
-                          />
+                              <RangeSlider
+                                id="polaroid-inner-size"
+                                label="Inner Size"
+                                min={0}
+                                max={100}
+                                value={frame.innerSize}
+                                defaultValue={DEFAULT_FRAME.innerSize}
+                                onChange={(innerSize) => setFrame({ innerSize })}
+                                onReset={() => setFrame({ innerSize: DEFAULT_FRAME.innerSize })}
+                              />
 
-                          {(frame.style === 'rounded-mat' || frame.style === 'shadow-rounded') && (
-                            <RangeSlider
-                              id="frame-corner-radius"
-                              label="Inner Radius"
-                              min={0}
-                              max={36}
-                              value={frame.cornerRadius}
-                              defaultValue={DEFAULT_FRAME.cornerRadius}
-                              unit="%"
-                              onChange={(cornerRadius) => setFrame({ cornerRadius })}
-                              onReset={() =>
-                                setFrame({ cornerRadius: DEFAULT_FRAME.cornerRadius })
-                              }
-                            />
+                              <RangeSlider
+                                id="polaroid-corner-radius"
+                                label="Corner Radius"
+                                min={0}
+                                max={100}
+                                value={frame.polaroidRadius}
+                                defaultValue={DEFAULT_FRAME.polaroidRadius}
+                                onChange={(polaroidRadius) => setFrame({ polaroidRadius })}
+                                onReset={() =>
+                                  setFrame({ polaroidRadius: DEFAULT_FRAME.polaroidRadius })
+                                }
+                              />
+
+                              <RangeSlider
+                                id="polaroid-caption-size"
+                                label="Caption Size"
+                                min={0}
+                                max={240}
+                                value={frame.captionSize}
+                                defaultValue={DEFAULT_FRAME.captionSize}
+                                onChange={(captionSize) => setFrame({ captionSize })}
+                                onReset={() =>
+                                  setFrame({ captionSize: DEFAULT_FRAME.captionSize })
+                                }
+                              />
+
+                              <ColorPickerGrid
+                                label="Outer Color"
+                                value={frame.color}
+                                palette={POLAROID_PALETTE}
+                                onChange={(color) => setFrame({ color })}
+                              />
+
+                              <ColorPickerGrid
+                                label="Inner Color"
+                                value={frame.innerColor}
+                                palette={POLAROID_PALETTE}
+                                onChange={(innerColor) => setFrame({ innerColor })}
+                              />
+                            </>
+                          ) : (
+                            <>
+                              <ColorPickerGrid
+                                label="Frame Color"
+                                value={frame.color}
+                                palette={FRAME_COLORS}
+                                onChange={(color) => setFrame({ color })}
+                              />
+
+                              <RangeSlider
+                                id="frame-thickness"
+                                label="Border Size"
+                                min={2}
+                                max={18}
+                                value={frame.thickness}
+                                defaultValue={DEFAULT_FRAME.thickness}
+                                unit="%"
+                                onChange={(thickness) => setFrame({ thickness })}
+                                onReset={() => setFrame({ thickness: DEFAULT_FRAME.thickness })}
+                              />
+
+                              {(frame.style === 'rounded-mat' || frame.style === 'shadow-rounded') && (
+                                <RangeSlider
+                                  id="frame-corner-radius"
+                                  label="Inner Radius"
+                                  min={0}
+                                  max={36}
+                                  value={frame.cornerRadius}
+                                  defaultValue={DEFAULT_FRAME.cornerRadius}
+                                  unit="%"
+                                  onChange={(cornerRadius) => setFrame({ cornerRadius })}
+                                  onReset={() =>
+                                    setFrame({ cornerRadius: DEFAULT_FRAME.cornerRadius })
+                                  }
+                                />
+                              )}
+                            </>
                           )}
 
                           <div className="grid grid-cols-2 gap-2">

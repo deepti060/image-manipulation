@@ -4,7 +4,7 @@
 
 @layer base {
   :root {
-    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto,
+    font-family: "Inter", -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto,
       "Helvetica Neue", Arial, sans-serif;
     font-synthesis: none;
     text-rendering: optimizeLegibility;
@@ -97,4 +97,33 @@
 
 .editor-scrollbar::-webkit-scrollbar-thumb:hover {
   background-color: rgba(148, 163, 184, 0.65);
+}
+
+/* Home & Dashboard design tokens */
+@theme {
+  --color-brand-50: #eafaf6;
+  --color-brand-100: #d3f4ec;
+  --color-brand-200: #a9e8da;
+  --color-brand-300: #6fd6c2;
+  --color-brand-400: #2fbfa6;
+  --color-brand-500: #08a88d;
+  --color-brand-600: #029a80;
+  --color-brand-700: #02806a;
+  --color-brand-800: #05665a;
+  --color-brand-900: #05595b;
+  --color-ink: #0b1b33;
+  --font-script: "Caveat", "Segoe Script", "Bradley Hand", cursive;
+}
+
+.font-design {
+  font-family: "Inter", -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto,
+    "Helvetica Neue", Arial, sans-serif;
+}
+
+.card-shadow {
+  box-shadow: 0 1px 2px rgba(5, 89, 91, 0.04), 0 8px 24px -10px rgba(5, 89, 91, 0.16);
+}
+
+.dark .card-shadow {
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.4), 0 8px 24px -10px rgba(0, 0, 0, 0.6);
 }
