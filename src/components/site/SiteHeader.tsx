@@ -117,10 +117,10 @@ export function SiteHeader({ page, onSelectTool, onScrollTo }: SiteHeaderProps) 
     <>
       <header
         ref={headerRef}
-        className="sticky top-0 z-40 border-b border-brand-100/70 bg-white/95 backdrop-blur-md dark:border-slate-800 dark:bg-[#10141d]/95"
+        className="fixed inset-x-0 top-0 z-40 border-b border-brand-100/70 bg-white/95 backdrop-blur-md dark:border-slate-800 dark:bg-[#10141d]/95"
       >
       <div
-        className={`flex h-[68px] items-center justify-between gap-3 px-4 sm:px-6 lg:h-[76px] ${
+        className={`flex h-14 items-center justify-between gap-3 px-4 sm:px-6 lg:h-[60px] ${
           page === 'home' ? 'mx-auto max-w-[1400px] lg:px-8' : 'lg:px-6'
         }`}
       >
@@ -257,8 +257,8 @@ export function SiteHeader({ page, onSelectTool, onScrollTo }: SiteHeaderProps) 
         </nav>
 
         {/* Right: theme + account + mobile menu */}
-        <div className="ml-auto flex shrink-0 items-center gap-1.5 sm:gap-3 md:ml-0">
-          <ThemeToggle className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-full border border-slate-200 bg-white text-ink shadow-sm transition hover:bg-brand-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700 sm:h-10 sm:w-10" />
+        <div className="ml-auto flex shrink-0 items-center gap-1.5 sm:gap-2.5 md:ml-0">
+          <ThemeToggle className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-full border border-slate-200 bg-white text-ink shadow-sm transition hover:bg-brand-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700 sm:h-9 sm:w-9" />
 
           {user ? (
             <div className="relative">
@@ -270,9 +270,9 @@ export function SiteHeader({ page, onSelectTool, onScrollTo }: SiteHeaderProps) 
                 }}
                 aria-expanded={openMenu === 'user'}
                 aria-label={`${user.name} account menu`}
-                className="flex cursor-pointer items-center gap-1 rounded-full border border-brand-100 bg-brand-50/70 py-0.5 pl-0.5 pr-1.5 text-sm font-semibold text-ink transition hover:bg-brand-100/80 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 sm:gap-2 sm:py-1 sm:pl-1 sm:pr-2 lg:pr-3"
+                className="flex cursor-pointer items-center gap-1 rounded-full border border-brand-100 bg-brand-50/70 py-0.5 pl-0.5 pr-1.5 text-xs font-semibold text-ink transition hover:bg-brand-100/80 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 sm:gap-1.5 sm:py-0.5 sm:pl-0.5 sm:pr-2 lg:pr-2.5 lg:text-sm"
               >
-                <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-brand-600 text-xs font-bold text-white sm:h-8 sm:w-8 sm:text-sm">
+                <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-brand-600 text-xs font-bold text-white sm:h-8 sm:w-8">
                   {userInitial}
                 </span>
                 <span className="hidden max-w-[110px] truncate lg:inline">{user.name}</span>
@@ -324,7 +324,7 @@ export function SiteHeader({ page, onSelectTool, onScrollTo }: SiteHeaderProps) 
           ) : (
             <Link
               href="/login"
-              className="inline-flex h-8 items-center rounded-full bg-brand-600 px-3 text-xs font-bold text-white shadow-sm shadow-brand-700/20 transition hover:bg-brand-700 sm:h-10 sm:px-5 sm:text-sm"
+              className="inline-flex h-8 items-center rounded-full bg-brand-600 px-3 text-xs font-bold text-white shadow-sm shadow-brand-700/20 transition hover:bg-brand-700 sm:h-9 sm:px-4 sm:text-xs lg:text-sm"
             >
               Sign In
             </Link>
@@ -335,9 +335,9 @@ export function SiteHeader({ page, onSelectTool, onScrollTo }: SiteHeaderProps) 
             onClick={toggleMobile}
             aria-expanded={mobileOpen}
             aria-label={mobileOpen ? 'Close tools menu' : 'Open tools menu'}
-            className="flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-xl text-ink transition hover:bg-brand-50 hover:text-brand-600 dark:text-slate-200 dark:hover:bg-slate-800 sm:h-10 sm:w-10 md:hidden"
+            className="flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-xl text-ink transition hover:bg-brand-50 hover:text-brand-600 dark:text-slate-200 dark:hover:bg-slate-800 sm:h-9 sm:w-9 md:hidden"
           >
-            {mobileOpen ? <X className="h-6 w-6" /> : <Menu className="h-6 w-6" />}
+            {mobileOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
           </button>
         </div>
       </div>
@@ -348,7 +348,7 @@ export function SiteHeader({ page, onSelectTool, onScrollTo }: SiteHeaderProps) 
         <div
           role="dialog"
           aria-label="Mobile navigation menu"
-          className="fixed inset-x-0 bottom-0 top-[68px] z-40 overflow-y-auto border-t border-slate-200 bg-white dark:border-slate-800 dark:bg-[#10141d] md:hidden"
+          className="fixed inset-x-0 bottom-0 top-14 z-40 overflow-y-auto border-t border-slate-200 bg-white dark:border-slate-800 dark:bg-[#10141d] md:hidden"
         >
           {mobileView === 'root' ? (
             <div className="divide-y divide-slate-100 dark:divide-slate-800/80">
