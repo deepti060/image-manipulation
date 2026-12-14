@@ -2,12 +2,33 @@ import type { FrameCategoryId, FrameSettings, FrameStyleId } from '@/types/edito
 
 export type FrameGroupSection = 'Classic' | 'Stylish'
 
+export type SvgFrameConfig =
+  | {
+      mode: 'cutout'
+      x: number
+      y: number
+      w: number
+      h: number
+      rx?: number
+    }
+  | {
+      mode: 'overlay'
+      x: number
+      y: number
+      w: number
+      h: number
+      stripHex?: string
+      patchScallopEyelet?: boolean
+    }
+
 export type FrameOption = {
   id: FrameStyleId
   label: string
   category: FrameCategoryId
   defaultColor?: string
   accentColor?: string
+  svgPath?: string
+  svgConfig?: SvgFrameConfig
   previewKind:
     | 'solid'
     | 'rounded'
@@ -56,6 +77,22 @@ export const FRAME_CATEGORIES: FrameCategoryGroup[] = [
     label: 'Borders',
     section: 'Classic',
     options: [
+      {
+        id: 'svg-borders-art-deco',
+        label: 'Art Deco',
+        category: 'borders',
+        svgPath: '/borders/art-deco-corner.svg',
+        svgConfig: { mode: 'overlay', x: 0, y: 0, w: 1, h: 1, stripHex: '#323438' },
+        previewKind: 'ornate',
+      },
+      {
+        id: 'svg-borders-crop-mark',
+        label: 'Crop Mark',
+        category: 'borders',
+        svgPath: '/borders/crop-mark-frame.svg',
+        svgConfig: { mode: 'overlay', x: 0, y: 0, w: 1, h: 1, stripHex: '#323438' },
+        previewKind: 'corners',
+      },
       { id: 'corners', label: 'Corners', category: 'borders', defaultColor: '#ffffff', previewKind: 'corners' },
       { id: 'borders-solid', label: 'Clean Border', category: 'borders', defaultColor: '#0f172a', previewKind: 'solid' },
       { id: 'dashed', label: 'Dashed', category: 'borders', defaultColor: '#0f172a', previewKind: 'dashed' },
@@ -69,12 +106,7 @@ export const FRAME_CATEGORIES: FrameCategoryGroup[] = [
     label: 'Shadow',
     section: 'Classic',
     options: [
-      { id: 'shadow', label: 'Soft Drop', category: 'shadow', defaultColor: '#f8fafc', previewKind: 'shadow' },
-      { id: 'shadow-deep', label: 'Deep Float', category: 'shadow', defaultColor: '#e2e8f0', previewKind: 'shadow' },
-      { id: 'shadow-dark', label: 'Dark Mat', category: 'shadow', defaultColor: '#1e293b', previewKind: 'shadow' },
-      { id: 'shadow-offset', label: 'Offset Card', category: 'shadow', defaultColor: '#ffffff', previewKind: 'shadow' },
-      { id: 'shadow-rounded', label: 'Rounded Float', category: 'shadow', defaultColor: '#f1f5f9', previewKind: 'rounded' },
-      { id: 'shadow-warm', label: 'Warm Glow', category: 'shadow', defaultColor: '#fef3c7', previewKind: 'shadow' },
+      { id: 'shadow', label: 'Shadow', category: 'shadow', defaultColor: '#ffffff', accentColor: '#000000', previewKind: 'shadow' },
     ],
   },
   {
@@ -95,6 +127,14 @@ export const FRAME_CATEGORIES: FrameCategoryGroup[] = [
     label: 'Film Edge',
     section: 'Classic',
     options: [
+      {
+        id: 'svg-film-120',
+        label: '120 Film Strip',
+        category: 'film-edge',
+        svgPath: '/film-edge/film-strip-120.svg',
+        svgConfig: { mode: 'cutout', x: 0.102, y: 0.102, w: 0.796, h: 0.796 },
+        previewKind: 'film',
+      },
       { id: 'film', label: '35mm Strip', category: 'film-edge', defaultColor: '#f8fafc', previewKind: 'film' },
       { id: 'film-vertical', label: 'Vertical Reel', category: 'film-edge', defaultColor: '#e2e8f0', previewKind: 'film' },
       { id: 'film-vintage', label: 'Amber Negative', category: 'film-edge', defaultColor: '#fde68a', previewKind: 'film' },
@@ -108,12 +148,54 @@ export const FRAME_CATEGORIES: FrameCategoryGroup[] = [
     label: 'Wooden',
     section: 'Classic',
     options: [
-      { id: 'wood-oak', label: 'Natural Oak', category: 'wooden', defaultColor: '#b47d49', accentColor: '#7c4d24', previewKind: 'wood' },
-      { id: 'wood-walnut', label: 'Dark Walnut', category: 'wooden', defaultColor: '#5c3a21', accentColor: '#362011', previewKind: 'wood' },
-      { id: 'wood-cedar', label: 'Warm Cedar', category: 'wooden', defaultColor: '#a14f2b', accentColor: '#692d14', previewKind: 'wood' },
-      { id: 'wood-whitewash', label: 'Whitewash', category: 'wooden', defaultColor: '#d6cbb8', accentColor: '#a69882', previewKind: 'wood' },
-      { id: 'wood-mahogany', label: 'Mahogany', category: 'wooden', defaultColor: '#722f24', accentColor: '#431610', previewKind: 'wood' },
-      { id: 'wood-bamboo', label: 'Bamboo', category: 'wooden', defaultColor: '#c9a65b', accentColor: '#967633', previewKind: 'wood' },
+      {
+        id: 'svg-wood-natural-oak',
+        label: 'Natural Oak',
+        category: 'wooden',
+        svgPath: '/wooden/natural-oak.svg',
+        svgConfig: { mode: 'cutout', x: 0.058, y: 0.058, w: 0.884, h: 0.884 },
+        previewKind: 'wood',
+      },
+      {
+        id: 'svg-wood-rustic-walnut',
+        label: 'Rustic Walnut',
+        category: 'wooden',
+        svgPath: '/wooden/rustic-walnut.svg',
+        svgConfig: { mode: 'cutout', x: 0.086, y: 0.086, w: 0.828, h: 0.828 },
+        previewKind: 'wood',
+      },
+      {
+        id: 'svg-wood-cherry',
+        label: 'Cherry Wood',
+        category: 'wooden',
+        svgPath: '/wooden/cherry-wood.svg',
+        svgConfig: { mode: 'cutout', x: 0.13, y: 0.13, w: 0.74, h: 0.74 },
+        previewKind: 'wood',
+      },
+      {
+        id: 'svg-wood-champagne',
+        label: 'Champagne Gold',
+        category: 'wooden',
+        svgPath: '/wooden/champagne-gold.svg',
+        svgConfig: { mode: 'cutout', x: 0.116, y: 0.116, w: 0.768, h: 0.768 },
+        previewKind: 'wood',
+      },
+      {
+        id: 'svg-wood-gilded',
+        label: 'Gilded Rope',
+        category: 'wooden',
+        svgPath: '/wooden/gilded-rope.svg',
+        svgConfig: { mode: 'cutout', x: 0.096, y: 0.096, w: 0.808, h: 0.808 },
+        previewKind: 'wood',
+      },
+      {
+        id: 'svg-wood-ornate',
+        label: 'Ornate Bronze',
+        category: 'wooden',
+        svgPath: '/wooden/ornate-bronze.svg',
+        svgConfig: { mode: 'cutout', x: 0.13, y: 0.13, w: 0.74, h: 0.74 },
+        previewKind: 'wood',
+      },
     ],
   },
 
@@ -149,14 +231,70 @@ export const FRAME_CATEGORIES: FrameCategoryGroup[] = [
     label: 'Cute',
     section: 'Stylish',
     options: [
-      { id: 'cute-lace', label: 'Lace Edge', category: 'cute', defaultColor: '#ffffff', accentColor: '#fda4af', previewKind: 'scallop' },
-      { id: 'cute-polka-pink', label: 'Polka Pink', category: 'cute', defaultColor: '#ec4899', accentColor: '#ffffff', previewKind: 'dots' },
-      { id: 'cute-dots-rose', label: 'Rose Dots', category: 'cute', defaultColor: '#f43f5e', accentColor: '#ffe4e6', previewKind: 'dots' },
-      { id: 'cute-cloud', label: 'Wavy Cloud', category: 'cute', defaultColor: '#ffffff', accentColor: '#f43f5e', previewKind: 'scallop' },
-      { id: 'cute-pastel', label: 'Pastel Candy', category: 'cute', defaultColor: '#fbcfe8', accentColor: '#ffffff', previewKind: 'dots' },
-      { id: 'cute-lavender', label: 'Lavender Lace', category: 'cute', defaultColor: '#ddd6fe', accentColor: '#7c3aed', previewKind: 'scallop' },
-      { id: 'cute-hearts', label: 'Sweet Hearts', category: 'cute', defaultColor: '#fb7185', accentColor: '#ffffff', previewKind: 'hearts' },
-      { id: 'cute-scallop-mint', label: 'Mint Scallop', category: 'cute', defaultColor: '#a7f3d0', accentColor: '#059669', previewKind: 'scallop' },
+      {
+        id: 'svg-cute-pink-polka',
+        label: 'Pink Polka',
+        category: 'cute',
+        svgPath: '/cute/pink-polka.svg',
+        svgConfig: { mode: 'cutout', x: 0.23, y: 0.23, w: 0.54, h: 0.54, rx: 0.04 },
+        previewKind: 'dots',
+      },
+      {
+        id: 'svg-cute-crimson-heart',
+        label: 'Crimson Heart',
+        category: 'cute',
+        svgPath: '/cute/crimson-heart.svg',
+        svgConfig: { mode: 'cutout', x: 0.224, y: 0.224, w: 0.552, h: 0.552 },
+        previewKind: 'hearts',
+      },
+      {
+        id: 'svg-cute-rose-petal',
+        label: 'Rose Petal',
+        category: 'cute',
+        svgPath: '/cute/rose-petal.svg',
+        svgConfig: { mode: 'cutout', x: 0.154, y: 0.154, w: 0.692, h: 0.692, rx: 0.036 },
+        previewKind: 'scallop',
+      },
+      {
+        id: 'svg-cute-lace-doily',
+        label: 'Lace Doily',
+        category: 'cute',
+        svgPath: '/cute/lace-doily.svg',
+        svgConfig: { mode: 'cutout', x: 55 / 400, y: 55 / 400, w: 290 / 400, h: 290 / 400 },
+        previewKind: 'scallop',
+      },
+      {
+        id: 'svg-cute-coral-lace',
+        label: 'Coral Lace',
+        category: 'cute',
+        svgPath: '/cute/coral-lace.svg',
+        svgConfig: { mode: 'overlay', x: 0.09, y: 0.09, w: 0.82, h: 0.82, stripHex: '#323438' },
+        previewKind: 'scallop',
+      },
+      {
+        id: 'svg-cute-berry-blossom',
+        label: 'Berry Blossom',
+        category: 'cute',
+        svgPath: '/cute/berry-blossom.svg',
+        svgConfig: { mode: 'cutout', x: 0.244, y: 0.244, w: 0.512, h: 0.512, rx: 0.054 },
+        previewKind: 'scallop',
+      },
+      {
+        id: 'svg-cute-scallop-eyelet',
+        label: 'Scallop Eyelet',
+        category: 'cute',
+        svgPath: '/cute/scallop-eyelet.svg',
+        svgConfig: { mode: 'overlay', x: 0.12, y: 0.12, w: 0.76, h: 0.76, patchScallopEyelet: true },
+        previewKind: 'scallop',
+      },
+      {
+        id: 'svg-cute-folk-stitch',
+        label: 'Folk Stitch',
+        category: 'cute',
+        svgPath: '/cute/folk-cross-stitch.svg',
+        svgConfig: { mode: 'cutout', x: 0.16, y: 0.16, w: 0.68, h: 0.68 },
+        previewKind: 'dashed',
+      },
     ],
   },
   {
@@ -164,12 +302,70 @@ export const FRAME_CATEGORIES: FrameCategoryGroup[] = [
     label: 'Funky',
     section: 'Stylish',
     options: [
-      { id: 'funky-neon', label: 'Neon Pop', category: 'funky', defaultColor: '#ec4899', accentColor: '#06b6d4', previewKind: 'gradient' },
-      { id: 'funky-checker', label: 'Checkerboard', category: 'funky', defaultColor: '#0f172a', accentColor: '#ffffff', previewKind: 'checker' },
-      { id: 'funky-stripe', label: 'Retro Stripe', category: 'funky', defaultColor: '#f97316', accentColor: '#fde047', previewKind: 'stripe' },
-      { id: 'funky-pop-dots', label: 'Comic Dots', category: 'funky', defaultColor: '#eab308', accentColor: '#0f172a', previewKind: 'dots' },
-      { id: 'funky-sunset', label: 'Sunset Grad', category: 'funky', defaultColor: '#f43f5e', accentColor: '#f59e0b', previewKind: 'gradient' },
-      { id: 'funky-cyber', label: 'Cyber Grid', category: 'funky', defaultColor: '#312e81', accentColor: '#22d3ee', previewKind: 'checker' },
+      {
+        id: 'svg-funky-mocha-mint',
+        label: 'Mocha Mint',
+        category: 'funky',
+        svgPath: '/funky/mocha-mint.svg',
+        svgConfig: { mode: 'cutout', x: 0.102, y: 0.102, w: 0.796, h: 0.796 },
+        previewKind: 'stripe',
+      },
+      {
+        id: 'svg-funky-geometric-tile',
+        label: 'Geometric Tile',
+        category: 'funky',
+        svgPath: '/funky/geometric_til.svg',
+        svgConfig: { mode: 'cutout', x: 30 / 196, y: 30 / 196, w: 136 / 196, h: 136 / 196 },
+        previewKind: 'checker',
+      },
+      {
+        id: 'svg-funky-chevron',
+        label: 'Chevron',
+        category: 'funky',
+        svgPath: '/funky/chevron-decorative.svg',
+        svgConfig: { mode: 'cutout', x: 32 / 196, y: 32 / 196, w: 132 / 196, h: 132 / 196 },
+        previewKind: 'stripe',
+      },
+      {
+        id: 'svg-funky-retro-striped',
+        label: 'Retro Striped',
+        category: 'funky',
+        svgPath: '/funky/retro-striped.svg',
+        svgConfig: { mode: 'cutout', x: 0.1, y: 0.1, w: 0.8, h: 0.8 },
+        previewKind: 'stripe',
+      },
+      {
+        id: 'svg-funky-red-race',
+        label: 'Geometric Race',
+        category: 'funky',
+        svgPath: '/funky/red-geometric-race.svg',
+        svgConfig: { mode: 'cutout', x: 0.182, y: 0.182, w: 0.636, h: 0.636 },
+        previewKind: 'checker',
+      },
+      {
+        id: 'svg-funky-floral-scallop',
+        label: 'Floral Scallop',
+        category: 'funky',
+        svgPath: '/funky/floral_scallop.svg',
+        svgConfig: { mode: 'cutout', x: 0.138, y: 0.138, w: 0.724, h: 0.724, rx: 0.032 },
+        previewKind: 'scallop',
+      },
+      {
+        id: 'svg-funky-lace',
+        label: 'Blue Lace',
+        category: 'funky',
+        svgPath: '/funky/lace-frame.svg',
+        svgConfig: { mode: 'cutout', x: 46 / 196, y: 45 / 196, w: 104 / 196, h: 106 / 196, rx: 13 / 196 },
+        previewKind: 'scallop',
+      },
+      {
+        id: 'svg-funky-dotted-lace',
+        label: 'Dotted Lace',
+        category: 'funky',
+        svgPath: '/funky/dotted-lace.svg',
+        svgConfig: { mode: 'cutout', x: 0.224, y: 0.224, w: 0.552, h: 0.552 },
+        previewKind: 'dots',
+      },
     ],
   },
 ]
@@ -183,6 +379,26 @@ export function getFrameOption(id: FrameStyleId): FrameOption | null {
 
 export function hasActiveFrame(frame: FrameSettings): boolean {
   return frame.style !== 'none'
+}
+
+function hexToRgba(hex: string, alpha: number): string {
+  const clean = hex.replace('#', '').trim()
+  let r = 0
+  let g = 0
+  let b = 0
+  if (clean.length === 3) {
+    r = parseInt(clean[0] + clean[0], 16)
+    g = parseInt(clean[1] + clean[1], 16)
+    b = parseInt(clean[2] + clean[2], 16)
+  } else if (clean.length >= 6) {
+    r = parseInt(clean.slice(0, 2), 16)
+    g = parseInt(clean.slice(2, 4), 16)
+    b = parseInt(clean.slice(4, 6), 16)
+  }
+  if (Number.isNaN(r) || Number.isNaN(g) || Number.isNaN(b)) {
+    return `rgba(0, 0, 0, ${alpha})`
+  }
+  return `rgba(${r}, ${g}, ${b}, ${Math.max(0, Math.min(1, alpha)).toFixed(3)})`
 }
 
 function getContrastingLineColor(hex: string): string {
@@ -415,8 +631,75 @@ export function applyFrameToCanvas(
     return out
   }
 
-  // Shadow & Scene Mats
-  if (style.startsWith('shadow') || style === 'scene-sunlit' || style === 'scene-studio') {
+  // Interactive Shadow Frame (Border Size, Intensity, Angle, Distance, Shadow Color, Background Color, Transparent Border)
+  if (style === 'shadow') {
+    const borderSize = Math.max(0, Math.min(100, frame.shadowBorderSize ?? 35))
+    const intensity = Math.max(0, Math.min(100, frame.shadowIntensity ?? 30))
+    const angle = (((frame.shadowAngle ?? 90) % 360) + 360) % 360
+    const distance = Math.max(0, Math.min(30, frame.shadowDistance ?? 4))
+    const shadowHex = frame.shadowColor || '#000000'
+
+    if (!frame.transparentBorder) {
+      ctx.fillStyle = frame.color
+      ctx.fillRect(0, 0, w, h)
+    }
+
+    const pad =
+      borderSize === 0
+        ? 0
+        : Math.min(
+            Math.max(2, Math.round((borderSize / 100) * minDim * 0.14)),
+            Math.floor(minDim * 0.36),
+          )
+    const iw = Math.max(1, w - pad * 2)
+    const ih = Math.max(1, h - pad * 2)
+
+    if (intensity > 0 && pad > 0) {
+      const rad = (angle * Math.PI) / 180
+      const distPx = (distance / 30) * minDim * 0.08
+      const offsetX = Math.cos(rad) * distPx
+      const offsetY = Math.sin(rad) * distPx
+      const blurPx = Math.max(4, Math.round(minDim * (0.01 + (intensity / 100) * 0.032)))
+      const normIntensity = intensity / 100
+
+      const shadowLayer = document.createElement('canvas')
+      shadowLayer.width = w
+      shadowLayer.height = h
+      const sCtx = shadowLayer.getContext('2d')
+      if (sCtx) {
+        sCtx.save()
+        sCtx.shadowColor = hexToRgba(shadowHex, Math.min(1, normIntensity * 0.92))
+        sCtx.shadowBlur = blurPx
+        sCtx.shadowOffsetX = offsetX
+        sCtx.shadowOffsetY = offsetY
+        sCtx.drawImage(sourceCanvas, pad, pad, iw, ih)
+        sCtx.restore()
+
+        if (intensity > 20) {
+          sCtx.save()
+          sCtx.shadowColor = hexToRgba(shadowHex, Math.min(1, normIntensity * 0.72))
+          sCtx.shadowBlur = Math.max(2, Math.round(blurPx * 0.42))
+          sCtx.shadowOffsetX = offsetX * 0.85
+          sCtx.shadowOffsetY = offsetY * 0.85
+          sCtx.drawImage(sourceCanvas, pad, pad, iw, ih)
+          sCtx.restore()
+        }
+
+        sCtx.save()
+        sCtx.globalCompositeOperation = 'destination-out'
+        sCtx.drawImage(sourceCanvas, pad, pad, iw, ih)
+        sCtx.restore()
+
+        ctx.drawImage(shadowLayer, 0, 0)
+      }
+    }
+
+    ctx.drawImage(sourceCanvas, pad, pad, iw, ih)
+    return out
+  }
+
+  // Legacy Shadow & Scene Mats
+  if (style.startsWith('shadow-') || style === 'scene-sunlit' || style === 'scene-studio') {
     ctx.fillStyle = frame.color
     ctx.fillRect(0, 0, w, h)
     const mult = style === 'shadow-deep' ? 1.7 : 1.35
@@ -716,4 +999,103 @@ export function applyFrameToCanvas(
 
   ctx.drawImage(sourceCanvas, 0, 0, w, h)
   return out
+}
+
+const svgImageCache = new Map<string, Promise<HTMLImageElement>>()
+
+function loadSvgFrameImage(svgPath: string, config: SvgFrameConfig): Promise<HTMLImageElement> {
+  const key = `${svgPath}::${JSON.stringify(config)}`
+  const cached = svgImageCache.get(key)
+  if (cached) return cached
+
+  const promise = (async () => {
+    const res = await fetch(svgPath)
+    if (!res.ok) throw new Error(`Failed to fetch frame SVG: ${svgPath}`)
+    let svgText = await res.text()
+
+    if (config.mode === 'overlay') {
+      if (config.stripHex) {
+        const escaped = config.stripHex.replace('#', '\\#')
+        svgText = svgText.replace(new RegExp(`fill="${escaped}"`, 'gi'), 'fill="none"')
+      }
+      if (config.patchScallopEyelet) {
+        svgText = svgText.replace(
+          '<defs>',
+          '<defs>\n    <mask id="eyelet-win-mask"><rect width="400" height="400" fill="white" /><rect x="48" y="48" width="304" height="304" fill="black" /></mask>',
+        )
+        svgText = svgText.replace(
+          '<rect width="400" height="400" fill="#F2ECE6" />',
+          '<rect width="400" height="400" fill="#F2ECE6" mask="url(#eyelet-win-mask)" />',
+        )
+        svgText = svgText.replace('<rect x="48" y="48" width="304" height="304" fill="#2A2B2E" />', '')
+      }
+    }
+
+    const dataUrl = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svgText)}`
+    return await new Promise<HTMLImageElement>((resolve, reject) => {
+      const img = new Image()
+      img.onload = () => resolve(img)
+      img.onerror = () => reject(new Error(`Failed to decode SVG frame: ${svgPath}`))
+      img.src = dataUrl
+    })
+  })()
+
+  svgImageCache.set(key, promise)
+  return promise
+}
+
+export async function applyFrameToCanvasAsync(
+  sourceCanvas: HTMLCanvasElement,
+  frame: FrameSettings,
+): Promise<HTMLCanvasElement> {
+  if (frame.style === 'none') return sourceCanvas
+
+  const opt = getFrameOption(frame.style)
+  if (!opt?.svgPath || !opt.svgConfig) {
+    return applyFrameToCanvas(sourceCanvas, frame)
+  }
+
+  const w = sourceCanvas.width
+  const h = sourceCanvas.height
+  const minDim = Math.min(w, h)
+  const out = document.createElement('canvas')
+  out.width = w
+  out.height = h
+  const ctx = out.getContext('2d')
+  if (!ctx) return sourceCanvas
+
+  try {
+    const svgImg = await loadSvgFrameImage(opt.svgPath, opt.svgConfig)
+    const cfg = opt.svgConfig
+
+    if (cfg.mode === 'overlay') {
+      const ix = Math.round(cfg.x * w)
+      const iy = Math.round(cfg.y * h)
+      const iw = Math.max(1, Math.round(cfg.w * w))
+      const ih = Math.max(1, Math.round(cfg.h * h))
+      ctx.drawImage(sourceCanvas, ix, iy, iw, ih)
+      ctx.drawImage(svgImg, 0, 0, w, h)
+    } else {
+      ctx.drawImage(svgImg, 0, 0, w, h)
+      const cx = cfg.x * w
+      const cy = cfg.y * h
+      const cw = Math.max(1, cfg.w * w)
+      const ch = Math.max(1, cfg.h * h)
+      const r = cfg.rx ? Math.min(cw / 2, ch / 2, cfg.rx * minDim) : 0
+      ctx.save()
+      ctx.beginPath()
+      if (r > 0) {
+        ctx.roundRect(cx, cy, cw, ch, r)
+      } else {
+        ctx.rect(cx, cy, cw, ch)
+      }
+      ctx.clip()
+      ctx.drawImage(sourceCanvas, cx, cy, cw, ch)
+      ctx.restore()
+    }
+    return out
+  } catch {
+    ctx.drawImage(sourceCanvas, 0, 0, w, h)
+    return out
+  }
 }

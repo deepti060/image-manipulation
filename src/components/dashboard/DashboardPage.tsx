@@ -172,10 +172,10 @@ export function DashboardPage() {
     <div className="font-design min-h-dvh overflow-x-hidden bg-[#f5fcfc] text-ink dark:bg-[#0b0e14] dark:text-slate-100">
       <SiteHeader page="dashboard" onSelectTool={setSelectedTool} />
 
-      <div className="flex">
+      <div className="flex pt-14 lg:pt-[60px]">
         {/* Sidebar (desktop) */}
         <aside className="relative hidden w-[210px] shrink-0 border-r border-brand-100/70 bg-white/80 dark:border-slate-800 dark:bg-[#10141d] lg:block xl:w-[238px]">
-          <div className="sticky top-[76px] flex h-[calc(100dvh-76px)] min-h-[560px] flex-col overflow-hidden">
+          <div className="sticky top-[60px] flex h-[calc(100dvh-60px)] min-h-[560px] flex-col overflow-hidden">
             <img
               src="/dashboard/ds-bg-1.png"
               alt=""

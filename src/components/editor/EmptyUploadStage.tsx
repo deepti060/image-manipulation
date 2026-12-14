@@ -81,11 +81,11 @@ export function EmptyUploadStage({
 
   return (
     <div
-      className={`flex min-h-full w-full flex-col items-center justify-center px-3 py-4 transition sm:px-6 sm:py-6 md:px-8 md:py-8 ${
+      className={`flex min-h-full w-full flex-col items-center justify-center px-3 py-2.5 transition sm:px-6 sm:py-3.5 md:px-8 md:py-4 ${
         isDraggingFile ? 'bg-teal-50/75 dark:bg-teal-950/30' : ''
       }`}
     >
-      <div className="w-full max-w-3xl md:max-w-[780px] lg:max-w-[840px]">
+      <div className="w-full max-w-3xl md:max-w-[760px] lg:max-w-[820px]">
         {/* Main Dropzone Card */}
         <div
           role="button"
@@ -97,19 +97,19 @@ export function EmptyUploadStage({
               onUploadClick()
             }
           }}
-          className={`group relative flex cursor-pointer flex-col items-center justify-center rounded-2xl border-2 border-dashed px-4 py-6 text-center transition sm:rounded-3xl sm:px-8 sm:py-10 md:px-10 md:py-12 lg:px-12 lg:py-14 ${
+          className={`group relative flex cursor-pointer flex-col items-center justify-center rounded-2xl border-2 border-dashed px-4 py-4 text-center transition sm:rounded-3xl sm:px-8 sm:py-6 md:px-10 md:py-7 ${
             isDraggingFile
               ? 'border-teal-500 bg-teal-50/80 shadow-md shadow-teal-500/10 dark:border-teal-400 dark:bg-teal-950/40'
               : 'border-slate-200/95 bg-white shadow-xs hover:border-teal-400/80 hover:shadow-sm dark:border-slate-800 dark:bg-[#131722] dark:hover:border-teal-500/50'
           }`}
         >
           {/* Illustrated Photo + Cloud Upload Graphic */}
-          <div className="mb-3 sm:mb-4 lg:mb-5">
+          <div className="mb-2 sm:mb-2.5">
             <svg
               viewBox="0 0 260 132"
               fill="none"
               aria-hidden="true"
-              className="h-24 w-44 transition-transform duration-200 group-hover:-translate-y-0.5 sm:h-28 sm:w-52 md:h-32 md:w-60 lg:h-36 lg:w-68"
+              className="h-20 w-36 transition-transform duration-200 group-hover:-translate-y-0.5 sm:h-24 sm:w-44"
             >
               {/* Soft Mint Cloud Backdrop */}
               <path
@@ -173,10 +173,10 @@ export function EmptyUploadStage({
             </svg>
           </div>
 
-          <h2 className="text-xl font-extrabold tracking-tight text-slate-900 dark:text-white sm:text-3xl lg:text-[34px]">
+          <h2 className="text-lg font-extrabold tracking-tight text-slate-900 dark:text-white sm:text-2xl lg:text-[28px]">
             {heading}
           </h2>
-          <p className="mt-1 text-xs text-slate-500 dark:text-slate-400 sm:mt-1.5 sm:text-sm lg:mt-2 lg:text-[15px]">
+          <p className="mt-1 text-xs text-slate-500 dark:text-slate-400 sm:text-sm">
             Drag and drop an image here, or click to upload
           </p>
 
@@ -186,30 +186,30 @@ export function EmptyUploadStage({
               e.stopPropagation()
               onUploadClick()
             }}
-            className="mt-4 inline-flex cursor-pointer items-center gap-2 rounded-xl bg-gradient-to-r from-teal-500 to-teal-600 px-6 py-2.5 text-xs font-bold text-white shadow-md shadow-teal-600/20 transition hover:from-teal-600 hover:to-teal-700 active:scale-[0.98] sm:mt-5 sm:px-7 sm:py-3 sm:text-sm lg:mt-6 lg:px-8 lg:py-3.5 lg:text-[15px]"
+            className="mt-3 inline-flex cursor-pointer items-center gap-2 rounded-xl bg-gradient-to-r from-teal-500 to-teal-600 px-5 py-2 text-xs font-bold text-white shadow-md shadow-teal-600/20 transition hover:from-teal-600 hover:to-teal-700 active:scale-[0.98] sm:mt-4 sm:px-7 sm:py-2.5 sm:text-sm"
           >
-            <CloudUploadIcon className="h-4 w-4 sm:h-[18px] sm:w-[18px] lg:h-5 lg:w-5" />
+            <CloudUploadIcon className="h-4 w-4 sm:h-[18px] sm:w-[18px]" />
             <span>Upload Image</span>
           </button>
 
-          <div className="mt-4 flex w-full max-w-[200px] items-center gap-3 text-[11px] font-medium text-slate-400 dark:text-slate-500 sm:mt-5 md:max-w-[260px] lg:mt-6 lg:text-xs">
+          <div className="mt-2.5 flex w-full max-w-[200px] items-center gap-3 text-[11px] font-medium text-slate-400 dark:text-slate-500 sm:mt-3.5 md:max-w-[260px] lg:text-xs">
             <span className="h-px flex-1 bg-slate-200 dark:bg-slate-800" />
             <span>or</span>
             <span className="h-px flex-1 bg-slate-200 dark:bg-slate-800" />
           </div>
 
-          <p className="mt-2 text-[11px] text-slate-500 dark:text-slate-400 sm:text-xs lg:mt-2.5 lg:text-[13px]">
+          <p className="mt-1.5 text-[11px] text-slate-500 dark:text-slate-400 sm:text-xs">
             Supports: JPG, PNG, WEBP (Max 10MB)
           </p>
         </div>
 
         {/* Sample Images Strip */}
-        <div className="mt-3.5 flex flex-col items-center justify-between gap-2.5 rounded-2xl border border-teal-100/80 bg-[#eafaf7] px-3.5 py-3 dark:border-teal-500/20 dark:bg-teal-950/25 sm:mt-4 sm:flex-row sm:justify-start sm:gap-6 sm:px-6 sm:py-3.5 lg:gap-8 lg:px-7 lg:py-4">
+        <div className="mt-2.5 flex flex-col items-center justify-between gap-2 rounded-2xl border border-teal-100/80 bg-[#eafaf7] px-3.5 py-2.5 dark:border-teal-500/20 dark:bg-teal-950/25 sm:mt-3 sm:flex-row sm:justify-start sm:gap-5 sm:px-5 sm:py-2.5 lg:gap-7 lg:px-6 lg:py-3">
           <span className="shrink-0 text-xs font-bold text-slate-800 dark:text-slate-200 sm:text-[13px] lg:text-sm">
             Try with sample images:
           </span>
 
-          <div className="grid w-full max-w-sm grid-cols-5 gap-1.5 sm:flex sm:w-auto sm:max-w-none sm:items-center sm:gap-3 lg:gap-3.5">
+          <div className="grid w-full max-w-sm grid-cols-5 gap-1.5 sm:flex sm:w-auto sm:max-w-none sm:items-center sm:gap-2.5 lg:gap-3">
             {SAMPLE_IMAGES.map((sample) => {
               const isLoading = loadingSampleSrc === sample.src
               return (
@@ -220,7 +220,7 @@ export function EmptyUploadStage({
                   onClick={() => onSelectSample(sample.src)}
                   title={`Open ${sample.label}`}
                   aria-label={`Try sample image: ${sample.label}`}
-                  className="group relative aspect-[4/3] w-full cursor-pointer overflow-hidden rounded-lg bg-white shadow-2xs ring-2 ring-transparent transition hover:-translate-y-0.5 hover:ring-teal-500 hover:shadow-md disabled:cursor-wait disabled:opacity-70 dark:bg-slate-800 sm:h-12 sm:w-18 sm:rounded-xl md:h-13 md:w-20 lg:h-14 lg:w-[86px]"
+                  className="group relative aspect-[4/3] w-full cursor-pointer overflow-hidden rounded-lg bg-white shadow-2xs ring-2 ring-transparent transition hover:-translate-y-0.5 hover:ring-teal-500 hover:shadow-md disabled:cursor-wait disabled:opacity-70 dark:bg-slate-800 sm:h-11 sm:w-16 sm:rounded-xl lg:h-12 lg:w-[74px]"
                 >
                   <img
                     src={sample.src}
@@ -239,17 +239,17 @@ export function EmptyUploadStage({
         </div>
 
         {/* 4-Feature Trust Row */}
-        <div className="mt-4 grid grid-cols-2 gap-x-3 gap-y-3 px-1 sm:mt-5 sm:gap-4 md:flex md:items-center md:justify-between md:gap-4 md:px-0 lg:mt-6">
+        <div className="mt-2.5 grid grid-cols-2 gap-x-3 gap-y-2 px-1 sm:mt-3.5 sm:gap-3 md:flex md:items-center md:justify-between md:gap-4 md:px-0">
           {FEATURE_ITEMS.map(({ title, subtitle, Icon }) => (
-            <div key={title} className="flex items-center gap-2.5 md:gap-3">
-              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#eafaf7] text-teal-600 dark:bg-teal-500/15 dark:text-teal-400 sm:h-9 sm:w-9 lg:h-11 lg:w-11">
-                <Icon className="h-4 w-4 lg:h-5 lg:w-5" strokeWidth={1.9} />
+            <div key={title} className="flex items-center gap-2 md:gap-2.5">
+              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#eafaf7] text-teal-600 dark:bg-teal-500/15 dark:text-teal-400 lg:h-9 lg:w-9">
+                <Icon className="h-4 w-4" strokeWidth={1.9} />
               </span>
               <div className="min-w-0">
-                <p className="truncate text-xs font-bold text-slate-800 dark:text-white lg:text-sm">
+                <p className="truncate text-xs font-bold text-slate-800 dark:text-white lg:text-[13px]">
                   {title}
                 </p>
-                <p className="truncate text-[10px] text-slate-500 dark:text-slate-400 sm:text-[11px] lg:text-xs">
+                <p className="truncate text-[10px] text-slate-500 dark:text-slate-400 sm:text-[11px]">
                   {subtitle}
                 </p>
               </div>
