@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { hasPendingAdjustments, renderProcessedCanvas } from '@/lib/imageProcessing/adjustments'
+import { hasPendingAdjustments, renderProcessedCanvasAsync } from '@/lib/imageProcessing/adjustments'
 import { createWorkingBitmap } from '@/lib/imageProcessing/transforms'
 import {
   DEFAULT_FRAME,
@@ -56,7 +56,7 @@ export function useDebouncePreview(
         workingRef.current = working
       }
 
-      const processed = renderProcessedCanvas(
+      const processed = await renderProcessedCanvasAsync(
         working.canvas,
         working.width,
         working.height,
@@ -65,6 +65,7 @@ export function useDebouncePreview(
         working.width / Math.max(1, image.width),
         frame,
       )
+      if (cancelled) return
       const dataUrl = processed.toDataURL('image/png')
       if (!cancelled) {
         setPreviewSrc(dataUrl)

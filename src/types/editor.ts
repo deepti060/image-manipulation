@@ -175,6 +175,12 @@ export type FrameSettings = {
   polaroidRadius: number // 0 to 100 (Polaroid photo corner radius)
   captionSize: number // 0 to 240 (Polaroid bottom caption height)
   innerColor: string // Polaroid inner border color
+  shadowBorderSize: number // 0 to 100
+  shadowIntensity: number // 0 to 100
+  shadowAngle: number // 0 to 360
+  shadowDistance: number // 0 to 30
+  shadowColor: string // hex color
+  transparentBorder: boolean
 }
 
 export type EditorSnapshot = {
@@ -248,4 +254,10 @@ export const DEFAULT_FRAME: FrameSettings = {
   polaroidRadius: 0,
   captionSize: 160,
   innerColor: '#d1d5db',
+  shadowBorderSize: 35,
+  shadowIntensity: 30,
+  shadowAngle: 90,
+  shadowDistance: 4,
+  shadowColor: '#000000',
+  transparentBorder: false,
 }

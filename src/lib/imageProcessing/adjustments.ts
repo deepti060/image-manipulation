@@ -12,7 +12,7 @@ import {
   getFilterRecipe,
   getVignetteMultiplier,
 } from '@/lib/imageProcessing/filters'
-import { applyFrameToCanvas } from '@/lib/imageProcessing/frames'
+import { applyFrameToCanvas, applyFrameToCanvasAsync } from '@/lib/imageProcessing/frames'
 import { drawStraightenedImage, loadHtmlImage } from '@/lib/imageProcessing/transforms'
 
 export function hasPendingAdjustments(
@@ -561,6 +561,19 @@ export function renderProcessedCanvas(
   return frame.style !== 'none' ? applyFrameToCanvas(canvas, frame) : canvas
 }
 
+export async function renderProcessedCanvasAsync(
+  sourceImg: HTMLImageElement | HTMLCanvasElement,
+  width: number,
+  height: number,
+  adj: ImageAdjustments,
+  filter: FilterSettings,
+  blurScale = 1,
+  frame: FrameSettings = DEFAULT_FRAME,
+): Promise<HTMLCanvasElement> {
+  const base = renderProcessedCanvas(sourceImg, width, height, adj, filter, blurScale, DEFAULT_FRAME)
+  return frame.style !== 'none' ? await applyFrameToCanvasAsync(base, frame) : base
+}
+
 export async function renderProcessedDataUrl(
   src: string,
   width: number,
@@ -570,7 +583,7 @@ export async function renderProcessedDataUrl(
   frame: FrameSettings = DEFAULT_FRAME,
 ): Promise<string> {
   const imgEl = await loadHtmlImage(src)
-  const canvas = renderProcessedCanvas(imgEl, width, height, adj, filter, 1, frame)
+  const canvas = await renderProcessedCanvasAsync(imgEl, width, height, adj, filter, 1, frame)
   return canvas.toDataURL('image/png')
 }
 

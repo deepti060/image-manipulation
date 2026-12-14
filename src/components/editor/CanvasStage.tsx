@@ -1008,7 +1008,25 @@ export function CanvasStage({
         className={image ? 'relative mx-auto' : 'hidden'}
         style={{ width: overlaySize.width, height: overlaySize.height }}
       >
-        <canvas ref={canvasElRef} className="block" />
+        {image && imageBox.width > 0 && (
+          <div
+            aria-hidden="true"
+            style={{
+              left: imageBox.left,
+              top: imageBox.top,
+              width: imageBox.width,
+              height: imageBox.height,
+              backgroundImage:
+                'linear-gradient(45deg, rgba(148,163,184,0.22) 25%, transparent 25%), linear-gradient(-45deg, rgba(148,163,184,0.22) 25%, transparent 25%), linear-gradient(45deg, transparent 75%, rgba(148,163,184,0.22) 75%), linear-gradient(-45deg, transparent 75%, rgba(148,163,184,0.22) 75%)',
+              backgroundSize: '16px 16px',
+              backgroundPosition: '0 0, 0 8px, 8px -8px, -8px 0',
+            }}
+            className="pointer-events-none absolute bg-white dark:bg-slate-900"
+          />
+        )}
+        <div className="relative">
+          <canvas ref={canvasElRef} className="block" />
+        </div>
 
         {image && isCropping && (
           <svg

@@ -45,8 +45,86 @@ const POLAROID_PALETTE = [
   '#eab308',
 ]
 
+const SHADOW_PALETTE = [
+  '#ffffff',
+  '#d1d5db',
+  '#000000',
+  '#2563eb',
+  '#22c55e',
+  '#facc15',
+]
+
+function ShadowColorRow({
+  label,
+  value,
+  onChange,
+  dimmed = false,
+}: {
+  label: string
+  value: string
+  onChange: (color: string) => void
+  dimmed?: boolean
+}) {
+  const isPreset = SHADOW_PALETTE.some((c) => c.toLowerCase() === value.toLowerCase())
+
+  return (
+    <div className={`flex flex-col gap-1.5 transition-opacity ${dimmed ? 'opacity-50' : ''}`}>
+      <span className="text-xs font-medium text-slate-600 dark:text-slate-300">
+        {label}
+      </span>
+      <div className="grid grid-cols-7 gap-1.5">
+        <label
+          title={`Custom ${label}`}
+          aria-label={`Custom ${label}`}
+          className={`relative flex h-7 w-full cursor-pointer items-center justify-center overflow-hidden rounded-md border border-slate-300 transition hover:scale-105 dark:border-zinc-600 ${
+            !isPreset ? 'ring-2 ring-teal-500 ring-offset-1 dark:ring-offset-zinc-900' : ''
+          }`}
+          style={{
+            background:
+              'conic-gradient(from 0deg, #ef4444, #f59e0b, #eab308, #22c55e, #06b6d4, #3b82f6, #a855f7, #ec4899, #ef4444)',
+          }}
+        >
+          <span className="pointer-events-none text-sm font-bold leading-none text-white drop-shadow-[0_1px_2px_rgba(0,0,0,0.65)]">
+            +
+          </span>
+          <input
+            type="color"
+            value={value}
+            onChange={(e) => onChange(e.target.value)}
+            className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+          />
+        </label>
+        {SHADOW_PALETTE.map((color) => (
+          <button
+            key={color}
+            type="button"
+            title={color}
+            aria-label={`${label} ${color}`}
+            onClick={() => onChange(color)}
+            className={`h-7 w-full cursor-pointer rounded-md border border-slate-300 transition hover:scale-105 dark:border-zinc-600 ${
+              value.toLowerCase() === color.toLowerCase()
+                ? 'ring-2 ring-teal-500 ring-offset-1 dark:ring-offset-zinc-900'
+                : ''
+            }`}
+            style={{ backgroundColor: color }}
+          />
+        ))}
+      </div>
+    </div>
+  )
+}
+
 function FrameThumbIcon({ option, size = 'md' }: { option: FrameOption; size?: 'sm' | 'md' }) {
   const cls = size === 'sm' ? 'h-8 w-8' : 'h-12 w-12'
+  if (option.svgPath) {
+    return (
+      <img
+        src={option.svgPath}
+        alt={option.label}
+        className={`${cls} rounded border border-slate-200 object-cover dark:border-slate-700`}
+      />
+    )
+  }
   const base = option.defaultColor ?? '#e2e8f0'
   const accent = option.accentColor ?? '#64748b'
   const kind = option.previewKind
@@ -160,7 +238,14 @@ function FrameThumbIcon({ option, size = 'md' }: { option: FrameOption; size?: '
       )}
 
       {/* Inner photo cutout */}
-      {kind === 'polaroid' ? (
+      {kind === 'shadow' ? (
+        <>
+          <rect x="2" y="2" width="36" height="36" rx="2" fill="#e2e8f0" />
+          <path d="M2 2h36L32 8H8v24L2 38V2Z" fill="#ffffff" />
+          <rect x="11" y="11" width="23" height="23" rx="1" fill="rgba(15, 23, 42, 0.35)" />
+          <rect x="8" y="8" width="23" height="23" rx="1" fill="#64748b" />
+        </>
+      ) : kind === 'polaroid' ? (
         <rect x="7" y="6" width="26" height="21" rx="1" fill="#334155" />
       ) : kind === 'oval' ? (
         <ellipse cx="20" cy="20" rx="11" ry="12.5" fill="#334155" />
@@ -210,6 +295,9 @@ export function FramesPanel() {
       resetFrame()
       resetAdjustments()
       resetFilter()
+      if (openCategory === 'shadow') {
+        setOpenCategory(null)
+      }
     } finally {
       setApplying(false)
     }
@@ -246,9 +334,12 @@ export function FramesPanel() {
 
             {categories.map((category) => {
               const isOpen = openCategory === category.id
-              const hasActiveInCat = category.options.some((o) => o.id === frame.style)
+              const activeOption = category.options.find((o) => o.id === frame.style)
+              const hasActiveInCat = Boolean(activeOption)
+              const isSvgOption = Boolean(activeOption?.svgPath)
               const coverOption = category.options[0]
               const isPolaroidCategory = category.id === 'polaroid'
+              const isShadowCategory = category.id === 'shadow'
 
               return (
                 <div
@@ -269,6 +360,17 @@ export function FramesPanel() {
                           innerSize: DEFAULT_FRAME.innerSize,
                           polaroidRadius: DEFAULT_FRAME.polaroidRadius,
                           captionSize: DEFAULT_FRAME.captionSize,
+                        })
+                      } else if (nextOpen === 'shadow' && frame.style !== 'shadow') {
+                        setFrame({
+                          style: 'shadow',
+                          color: DEFAULT_FRAME.color,
+                          shadowBorderSize: DEFAULT_FRAME.shadowBorderSize,
+                          shadowIntensity: DEFAULT_FRAME.shadowIntensity,
+                          shadowAngle: DEFAULT_FRAME.shadowAngle,
+                          shadowDistance: DEFAULT_FRAME.shadowDistance,
+                          shadowColor: DEFAULT_FRAME.shadowColor,
+                          transparentBorder: DEFAULT_FRAME.transparentBorder,
                         })
                       }
                     }}
@@ -297,43 +399,134 @@ export function FramesPanel() {
 
                   {isOpen && (
                     <div className="flex flex-col gap-3 border-t border-slate-100 p-2.5 dark:border-slate-800">
-                      <div className="grid grid-cols-3 gap-1.5">
-                        {category.options.map((opt) => {
-                          const selected = frame.style === opt.id
-                          return (
-                            <button
-                              key={opt.id}
-                              type="button"
-                              onClick={() =>
-                                setFrame({
-                                  style: opt.id,
-                                  color: opt.defaultColor ?? frame.color,
-                                  ...(isPolaroidCategory
-                                    ? {
-                                        innerColor: opt.accentColor ?? DEFAULT_FRAME.innerColor,
-                                        captionSize: opt.id === 'polaroid-wide' ? 120 : 160,
-                                      }
-                                    : {}),
-                                })
-                              }
-                              className={`flex cursor-pointer flex-col items-center justify-center gap-1 rounded-lg border p-2 transition ${
-                                selected
-                                  ? 'border-teal-500 bg-teal-50/70 ring-1 ring-teal-500/40 dark:bg-teal-500/15'
-                                  : 'border-slate-200 bg-slate-50/50 hover:border-slate-300 dark:border-slate-800 dark:bg-[#171a23] dark:hover:border-slate-600'
-                              }`}
-                            >
-                              <FrameThumbIcon option={opt} size="md" />
-                              <span className="w-full truncate text-center text-[10.5px] font-medium text-slate-700 dark:text-slate-300">
-                                {opt.label}
-                              </span>
-                            </button>
-                          )
-                        })}
-                      </div>
+                      {!isShadowCategory && (
+                        <div className="grid grid-cols-3 gap-1.5">
+                          {category.options.map((opt) => {
+                            const selected = frame.style === opt.id
+                            return (
+                              <button
+                                key={opt.id}
+                                type="button"
+                                onClick={() =>
+                                  setFrame({
+                                    style: opt.id,
+                                    color: opt.defaultColor ?? frame.color,
+                                    ...(isPolaroidCategory
+                                      ? {
+                                          innerColor: opt.accentColor ?? DEFAULT_FRAME.innerColor,
+                                          captionSize: opt.id === 'polaroid-wide' ? 120 : 160,
+                                        }
+                                      : {}),
+                                  })
+                                }
+                                className={`flex cursor-pointer flex-col items-center justify-center gap-1 rounded-lg border p-2 transition ${
+                                  selected
+                                    ? 'border-teal-500 bg-teal-50/70 ring-1 ring-teal-500/40 dark:bg-teal-500/15'
+                                    : 'border-slate-200 bg-slate-50/50 hover:border-slate-300 dark:border-slate-800 dark:bg-[#171a23] dark:hover:border-slate-600'
+                                }`}
+                              >
+                                <FrameThumbIcon option={opt} size="md" />
+                                <span className="w-full truncate text-center text-[10.5px] font-medium text-slate-700 dark:text-slate-300">
+                                  {opt.label}
+                                </span>
+                              </button>
+                            )
+                          })}
+                        </div>
+                      )}
 
                       {hasActiveInCat && (
-                        <div className="flex flex-col gap-3 border-t border-slate-100 pt-3 dark:border-slate-800">
-                          {isPolaroidCategory ? (
+                        <div
+                          className={`flex flex-col gap-3 ${
+                            !isShadowCategory
+                              ? 'border-t border-slate-100 pt-3 dark:border-slate-800'
+                              : ''
+                          }`}
+                        >
+                          {isShadowCategory ? (
+                            <>
+                              <RangeSlider
+                                id="shadow-border-size"
+                                label="Border Size"
+                                min={0}
+                                max={100}
+                                value={frame.shadowBorderSize}
+                                defaultValue={DEFAULT_FRAME.shadowBorderSize}
+                                onChange={(shadowBorderSize) => setFrame({ shadowBorderSize })}
+                                onReset={() =>
+                                  setFrame({ shadowBorderSize: DEFAULT_FRAME.shadowBorderSize })
+                                }
+                              />
+
+                              <RangeSlider
+                                id="shadow-intensity"
+                                label="Intensity"
+                                min={0}
+                                max={100}
+                                unit="%"
+                                value={frame.shadowIntensity}
+                                defaultValue={DEFAULT_FRAME.shadowIntensity}
+                                onChange={(shadowIntensity) => setFrame({ shadowIntensity })}
+                                onReset={() =>
+                                  setFrame({ shadowIntensity: DEFAULT_FRAME.shadowIntensity })
+                                }
+                              />
+
+                              <RangeSlider
+                                id="shadow-angle"
+                                label="Angle"
+                                min={0}
+                                max={360}
+                                unit="°"
+                                value={frame.shadowAngle}
+                                defaultValue={DEFAULT_FRAME.shadowAngle}
+                                onChange={(shadowAngle) => setFrame({ shadowAngle })}
+                                onReset={() =>
+                                  setFrame({ shadowAngle: DEFAULT_FRAME.shadowAngle })
+                                }
+                              />
+
+                              <RangeSlider
+                                id="shadow-distance"
+                                label="Distance"
+                                min={0}
+                                max={30}
+                                value={frame.shadowDistance}
+                                defaultValue={DEFAULT_FRAME.shadowDistance}
+                                onChange={(shadowDistance) => setFrame({ shadowDistance })}
+                                onReset={() =>
+                                  setFrame({ shadowDistance: DEFAULT_FRAME.shadowDistance })
+                                }
+                              />
+
+                              <ShadowColorRow
+                                label="Shadow Color"
+                                value={frame.shadowColor}
+                                onChange={(shadowColor) => setFrame({ shadowColor })}
+                              />
+
+                              <ShadowColorRow
+                                label="Background Color"
+                                value={frame.color}
+                                dimmed={frame.transparentBorder}
+                                onChange={(color) =>
+                                  setFrame({ color, transparentBorder: false })
+                                }
+                              />
+
+                              <label className="flex cursor-pointer items-center gap-2 pt-0.5 text-xs font-medium text-slate-600 select-none dark:text-slate-300">
+                                <input
+                                  type="checkbox"
+                                  checked={frame.transparentBorder}
+                                  onChange={(e) =>
+                                    setFrame({ transparentBorder: e.target.checked })
+                                  }
+                                  className="h-3.5 w-3.5 cursor-pointer rounded border-slate-300 accent-teal-600 dark:border-slate-600"
+                                />
+                                <span>Transparent Border</span>
+                              </label>
+                            </>
+                          ) : isPolaroidCategory ? (
                             <>
                               <RangeSlider
                                 id="polaroid-outer-size"
@@ -397,7 +590,7 @@ export function FramesPanel() {
                                 onChange={(innerColor) => setFrame({ innerColor })}
                               />
                             </>
-                          ) : (
+                          ) : isSvgOption ? null : (
                             <>
                               <ColorPickerGrid
                                 label="Frame Color"
@@ -418,7 +611,7 @@ export function FramesPanel() {
                                 onReset={() => setFrame({ thickness: DEFAULT_FRAME.thickness })}
                               />
 
-                              {(frame.style === 'rounded-mat' || frame.style === 'shadow-rounded') && (
+                              {frame.style === 'rounded-mat' && (
                                 <RangeSlider
                                   id="frame-corner-radius"
                                   label="Inner Radius"
@@ -447,7 +640,12 @@ export function FramesPanel() {
                             </button>
                             <button
                               type="button"
-                              onClick={resetFrame}
+                              onClick={() => {
+                                resetFrame()
+                                if (isShadowCategory) {
+                                  setOpenCategory(null)
+                                }
+                              }}
                               className="cursor-pointer rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
                             >
                               Cancel
