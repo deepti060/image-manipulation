@@ -258,6 +258,8 @@ function FrameThumbIcon({ option, size = 'md' }: { option: FrameOption; size?: '
   )
 }
 
+const INITIAL_FRAME_LIMIT = 9
+
 export function FramesPanel() {
   const image = useEditorStore((s) => s.image)
   const adjustments = useEditorStore((s) => s.adjustments)
@@ -270,6 +272,9 @@ export function FramesPanel() {
   const commitState = useEditorStore((s) => s.commitState)
 
   const [openCategory, setOpenCategory] = useState<FrameCategoryId | null>(null)
+  const [expandedCategories, setExpandedCategories] = useState<
+    Partial<Record<FrameCategoryId, boolean>>
+  >({})
   const [applying, setApplying] = useState(false)
 
   const isActive = frame.style !== 'none'
@@ -295,9 +300,6 @@ export function FramesPanel() {
       resetFrame()
       resetAdjustments()
       resetFilter()
-      if (openCategory === 'shadow') {
-        setOpenCategory(null)
-      }
     } finally {
       setApplying(false)
     }
@@ -336,10 +338,15 @@ export function FramesPanel() {
               const isOpen = openCategory === category.id
               const activeOption = category.options.find((o) => o.id === frame.style)
               const hasActiveInCat = Boolean(activeOption)
-              const isSvgOption = Boolean(activeOption?.svgPath)
               const coverOption = category.options[0]
               const isPolaroidCategory = category.id === 'polaroid'
-              const isShadowCategory = category.id === 'shadow'
+              const isShadowInteractive = frame.style === 'shadow'
+              const hasMore = category.options.length > INITIAL_FRAME_LIMIT
+              const isExpanded = Boolean(expandedCategories[category.id])
+              const visibleOptions =
+                hasMore && !isExpanded
+                  ? category.options.slice(0, INITIAL_FRAME_LIMIT)
+                  : category.options
 
               return (
                 <div
@@ -361,7 +368,7 @@ export function FramesPanel() {
                           polaroidRadius: DEFAULT_FRAME.polaroidRadius,
                           captionSize: DEFAULT_FRAME.captionSize,
                         })
-                      } else if (nextOpen === 'shadow' && frame.style !== 'shadow') {
+                      } else if (nextOpen === 'shadow' && !frame.style.startsWith('shadow')) {
                         setFrame({
                           style: 'shadow',
                           color: DEFAULT_FRAME.color,
@@ -399,51 +406,81 @@ export function FramesPanel() {
 
                   {isOpen && (
                     <div className="flex flex-col gap-3 border-t border-slate-100 p-2.5 dark:border-slate-800">
-                      {!isShadowCategory && (
-                        <div className="grid grid-cols-3 gap-1.5">
-                          {category.options.map((opt) => {
-                            const selected = frame.style === opt.id
-                            return (
-                              <button
-                                key={opt.id}
-                                type="button"
-                                onClick={() =>
-                                  setFrame({
-                                    style: opt.id,
-                                    color: opt.defaultColor ?? frame.color,
-                                    ...(isPolaroidCategory
-                                      ? {
-                                          innerColor: opt.accentColor ?? DEFAULT_FRAME.innerColor,
-                                          captionSize: opt.id === 'polaroid-wide' ? 120 : 160,
-                                        }
-                                      : {}),
-                                  })
-                                }
-                                className={`flex cursor-pointer flex-col items-center justify-center gap-1 rounded-lg border p-2 transition ${
-                                  selected
-                                    ? 'border-teal-500 bg-teal-50/70 ring-1 ring-teal-500/40 dark:bg-teal-500/15'
-                                    : 'border-slate-200 bg-slate-50/50 hover:border-slate-300 dark:border-slate-800 dark:bg-[#171a23] dark:hover:border-slate-600'
-                                }`}
-                              >
-                                <FrameThumbIcon option={opt} size="md" />
-                                <span className="w-full truncate text-center text-[10.5px] font-medium text-slate-700 dark:text-slate-300">
-                                  {opt.label}
-                                </span>
-                              </button>
-                            )
-                          })}
-                        </div>
+                      <div className="grid grid-cols-3 gap-1.5">
+                        {visibleOptions.map((opt) => {
+                          const selected = frame.style === opt.id
+                          return (
+                            <button
+                              key={opt.id}
+                              type="button"
+                              onClick={() =>
+                                setFrame({
+                                  style: opt.id,
+                                  color: opt.defaultColor ?? frame.color,
+                                  ...(isPolaroidCategory
+                                    ? {
+                                        innerColor: opt.accentColor ?? DEFAULT_FRAME.innerColor,
+                                        captionSize:
+                                          opt.id === 'polaroid-wide' ? 90 : DEFAULT_FRAME.captionSize,
+                                      }
+                                    : {}),
+                                  ...(opt.id === 'shadow'
+                                    ? {
+                                        shadowBorderSize: DEFAULT_FRAME.shadowBorderSize,
+                                        shadowIntensity: DEFAULT_FRAME.shadowIntensity,
+                                        shadowAngle: DEFAULT_FRAME.shadowAngle,
+                                        shadowDistance: DEFAULT_FRAME.shadowDistance,
+                                        shadowColor: DEFAULT_FRAME.shadowColor,
+                                        transparentBorder: DEFAULT_FRAME.transparentBorder,
+                                      }
+                                    : {}),
+                                })
+                              }
+                              className={`flex cursor-pointer flex-col items-center justify-center gap-1 rounded-lg border p-2 transition ${
+                                selected
+                                  ? 'border-teal-500 bg-teal-50/70 ring-1 ring-teal-500/40 dark:bg-teal-500/15'
+                                  : 'border-slate-200 bg-slate-50/50 hover:border-slate-300 dark:border-slate-800 dark:bg-[#171a23] dark:hover:border-slate-600'
+                              }`}
+                            >
+                              <FrameThumbIcon option={opt} size="md" />
+                              <span className="w-full truncate text-center text-[10.5px] font-medium text-slate-700 dark:text-slate-300">
+                                {opt.label}
+                              </span>
+                            </button>
+                          )
+                        })}
+                      </div>
+
+                      {hasMore && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setExpandedCategories((prev) => ({
+                              ...prev,
+                              [category.id]: !isExpanded,
+                            }))
+                          }
+                          className="flex w-full cursor-pointer items-center justify-center gap-1 rounded-lg border border-slate-200 bg-slate-50/70 py-1.5 text-[11px] font-semibold text-slate-600 transition hover:border-teal-500/50 hover:text-teal-600 dark:border-slate-800 dark:bg-[#171a23] dark:text-slate-300 dark:hover:border-teal-500/50 dark:hover:text-teal-400"
+                        >
+                          {isExpanded ? (
+                            <>
+                              <span>Show Less</span>
+                              <ChevronUp className="h-3.5 w-3.5" />
+                            </>
+                          ) : (
+                            <>
+                              <span>
+                                Show More ({category.options.length - INITIAL_FRAME_LIMIT})
+                              </span>
+                              <ChevronDown className="h-3.5 w-3.5" />
+                            </>
+                          )}
+                        </button>
                       )}
 
                       {hasActiveInCat && (
-                        <div
-                          className={`flex flex-col gap-3 ${
-                            !isShadowCategory
-                              ? 'border-t border-slate-100 pt-3 dark:border-slate-800'
-                              : ''
-                          }`}
-                        >
-                          {isShadowCategory ? (
+                        <div className="flex flex-col gap-3 border-t border-slate-100 pt-3 dark:border-slate-800">
+                          {isShadowInteractive ? (
                             <>
                               <RangeSlider
                                 id="shadow-border-size"
@@ -590,7 +627,7 @@ export function FramesPanel() {
                                 onChange={(innerColor) => setFrame({ innerColor })}
                               />
                             </>
-                          ) : isSvgOption ? null : (
+                          ) : (
                             <>
                               <ColorPickerGrid
                                 label="Frame Color"
@@ -602,8 +639,8 @@ export function FramesPanel() {
                               <RangeSlider
                                 id="frame-thickness"
                                 label="Border Size"
-                                min={2}
-                                max={18}
+                                min={1}
+                                max={25}
                                 value={frame.thickness}
                                 defaultValue={DEFAULT_FRAME.thickness}
                                 unit="%"
@@ -611,7 +648,8 @@ export function FramesPanel() {
                                 onReset={() => setFrame({ thickness: DEFAULT_FRAME.thickness })}
                               />
 
-                              {frame.style === 'rounded-mat' && (
+                              {(frame.style === 'rounded-mat' ||
+                                frame.style === 'shadow-rounded') && (
                                 <RangeSlider
                                   id="frame-corner-radius"
                                   label="Inner Radius"
@@ -640,12 +678,7 @@ export function FramesPanel() {
                             </button>
                             <button
                               type="button"
-                              onClick={() => {
-                                resetFrame()
-                                if (isShadowCategory) {
-                                  setOpenCategory(null)
-                                }
-                              }}
+                              onClick={resetFrame}
                               className="cursor-pointer rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
                             >
                               Cancel

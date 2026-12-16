@@ -3,13 +3,19 @@
 import {
   ArrowRight,
   ChevronUp,
+  Crop,
   Download,
+  FlaskConical,
+  Frame,
   Gem,
   Infinity as InfinityIcon,
   Play,
+  Shapes,
   ShieldCheck,
+  SlidersHorizontal,
   Sparkles,
   Star,
+  Type,
   Upload,
   Wand2,
   Zap,
@@ -20,6 +26,7 @@ import { useEffect, useState, type ReactNode } from 'react'
 import { SiteHeader } from '@/components/site/SiteHeader'
 import { AI_TOOLS, EDITOR_TOOL_LINKS, type AiToolItem } from '@/lib/aiToolsCatalog'
 import { SITE_NAME } from '@/lib/brand'
+import type { EditorTab } from '@/types/editor'
 import { AiToolPreview } from './AiToolPreview'
 import { ToolActionModal } from './ToolActionModal'
 
@@ -82,6 +89,23 @@ function SectionTitle({
       )}
     </div>
   )
+}
+
+function getStudioTabIcon(tab: EditorTab) {
+  switch (tab) {
+    case 'crop':
+      return Crop
+    case 'adjust':
+      return SlidersHorizontal
+    case 'filters':
+      return FlaskConical
+    case 'frames':
+      return Frame
+    case 'text':
+      return Type
+    case 'shapes':
+      return Shapes
+  }
 }
 
 export function LandingPage() {
@@ -262,6 +286,55 @@ export function LandingPage() {
                   </button>
                 </div>
               </div>
+            </div>
+          </div>
+        </section>
+
+        {/* Studio Tools */}
+        <section
+          id="studio-tools"
+          className="scroll-mt-14 border-y border-brand-100/80 bg-white px-4 py-5 dark:border-slate-800/80 dark:bg-[#0e121a] sm:px-6 lg:scroll-mt-[60px] lg:px-8"
+        >
+          <div className="mx-auto max-w-[1400px]">
+            <div className="mb-3.5 flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <span className="h-2 w-2 rounded-full bg-brand-500" />
+                <h2 className="text-xs font-extrabold uppercase tracking-wider text-slate-600 dark:text-slate-300">
+                  {SITE_NAME} Studio Tools
+                </h2>
+              </div>
+              <Link
+                href="/editor"
+                className="inline-flex items-center gap-1 text-xs font-bold text-brand-600 transition hover:text-brand-700 dark:text-brand-400"
+              >
+                <span>Open Full Studio</span>
+                <ArrowRight className="h-3.5 w-3.5" />
+              </Link>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-6 lg:gap-3">
+              {EDITOR_TOOL_LINKS.map((item) => {
+                const Icon = getStudioTabIcon(item.id)
+                return (
+                  <Link
+                    key={item.id}
+                    href={`/editor?tab=${item.id}`}
+                    className="group flex items-center gap-3 rounded-2xl border border-slate-200/85 bg-slate-50/60 p-3 transition hover:-translate-y-0.5 hover:border-brand-400 hover:bg-white hover:shadow-sm dark:border-slate-800 dark:bg-slate-900/60 dark:hover:border-brand-500/50 dark:hover:bg-slate-900"
+                  >
+                    <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-brand-50 text-brand-600 transition group-hover:bg-brand-600 group-hover:text-white dark:bg-brand-500/15 dark:text-brand-400">
+                      <Icon className="h-4 w-4" />
+                    </span>
+                    <span className="min-w-0">
+                      <span className="block truncate text-xs font-bold text-ink dark:text-white">
+                        {item.title}
+                      </span>
+                      <span className="block truncate text-[10px] text-slate-500 dark:text-slate-400">
+                        {item.description}
+                      </span>
+                    </span>
+                  </Link>
+                )
+              })}
             </div>
           </div>
         </section>

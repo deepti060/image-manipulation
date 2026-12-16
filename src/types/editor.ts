@@ -168,7 +168,7 @@ export type FrameStyleId = string
 export type FrameSettings = {
   style: FrameStyleId
   color: string
-  thickness: number // percentage 2 to 18 of image min dimension
+  thickness: number // percentage 1 to 25 of image min dimension
   cornerRadius: number // 0 to 40
   outerSize: number // 0 to 100 (Polaroid outer frame size)
   innerSize: number // 0 to 100 (Polaroid inner mat size)
@@ -247,14 +247,14 @@ export const DEFAULT_TEXT_SHADOW: TextShadowConfig = {
 export const DEFAULT_FRAME: FrameSettings = {
   style: 'none',
   color: '#ffffff',
-  thickness: 6,
+  thickness: 2,
   cornerRadius: 12,
-  outerSize: 40,
-  innerSize: 20,
+  outerSize: 15,
+  innerSize: 10,
   polaroidRadius: 0,
-  captionSize: 160,
+  captionSize: 120,
   innerColor: '#d1d5db',
-  shadowBorderSize: 35,
+  shadowBorderSize: 14,
   shadowIntensity: 30,
   shadowAngle: 90,
   shadowDistance: 4,
