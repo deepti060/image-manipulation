@@ -2,8 +2,10 @@
 
 import { Eye, Maximize2, Minus, Plus } from 'lucide-react'
 import { EmptyUploadStage } from './EmptyUploadStage'
+import { TextToolbar } from './TextToolbar'
 import { useCallback, useEffect, useRef, useState, type DragEvent } from 'react'
 import {
+  cache,
   Canvas as FabricCanvas,
   FabricImage,
   Rect,
@@ -11,6 +13,7 @@ import {
   Textbox,
   type FabricObject,
 } from 'fabric'
+import { ensureFontLoaded } from '@/lib/fontLoader'
 import {
   computeCenteredCropRegion,
   getCropShapeSvgPath,
@@ -19,12 +22,13 @@ import {
 import { hasPendingAdjustments } from '@/lib/imageProcessing/adjustments'
 import { applyMosaicWithMask, generateMosaicCanvas } from '@/lib/imageProcessing/mosaic'
 import { loadHtmlImage } from '@/lib/imageProcessing/transforms'
+import { createFotorObjectControls, createFotorTextboxControls } from '@/lib/fabricControls'
 import { createFabricShape } from '@/lib/shapes'
 import { useEditorStore } from '@/store/editorStore'
-import type { CropRegion, ShapeObject, TextObject } from '@/types/editor'
+import type { CropRegion, ShapeObject, TextGraphicObject, TextObject } from '@/types/editor'
 
 type TaggedObject = FabricObject & {
-  data?: { kind: 'text' | 'shape' | 'crop'; id?: string }
+  data?: { kind: 'text' | 'textGraphic' | 'shape' | 'crop'; id?: string }
 }
 
 type CanvasLayout = {
@@ -44,7 +48,7 @@ function computeLayout(
   viewportH: number,
   zoom: number | 'fit',
 ): CanvasLayout {
-  const padding = viewportW < 640 ? 16 : 64
+  const padding = viewportW < 640 ? 24 : 64
   const availW = Math.max(120, viewportW - padding)
   const availH = Math.max(120, viewportH - padding)
   const fitScale = Math.min(availW / imgWidth, availH / imgHeight, 1)
@@ -78,6 +82,7 @@ export function CanvasStage({
   const image = useEditorStore((s) => s.image)
   const activeTab = useEditorStore((s) => s.activeTab)
   const texts = useEditorStore((s) => s.texts)
+  const textGraphics = useEditorStore((s) => s.textGraphics)
   const shapes = useEditorStore((s) => s.shapes)
   const adjustments = useEditorStore((s) => s.adjustments)
   const filter = useEditorStore((s) => s.filter)
@@ -110,11 +115,12 @@ export function CanvasStage({
   const setMosaicHasStrokes = useEditorStore((s) => s.setMosaicHasStrokes)
   const commitState = useEditorStore((s) => s.commitState)
   const updateText = useEditorStore((s) => s.updateText)
+  const updateTextGraphic = useEditorStore((s) => s.updateTextGraphic)
   const updateShape = useEditorStore((s) => s.updateShape)
 
-  const [viewportSize, setViewportSize] = useState({ width: 900, height: 600 })
+  const [viewportSize, setViewportSize] = useState({ width: 360, height: 400 })
   const [isDraggingFile, setIsDraggingFile] = useState(false)
-  const [overlaySize, setOverlaySize] = useState({ width: 900, height: 600 })
+  const [overlaySize, setOverlaySize] = useState({ width: 360, height: 400 })
   const [imageBox, setImageBox] = useState({ left: 0, top: 0, width: 0, height: 0 })
   const [mosaicCursor, setMosaicCursor] = useState<{ x: number; y: number; visible: boolean }>({
     x: 0,
@@ -135,6 +141,7 @@ export function CanvasStage({
   const cropRectRef = useRef<Rect | null>(null)
   const applyingRef = useRef(false)
   const cachedFabricImgRef = useRef<{ src: string; instance: FabricImage } | null>(null)
+  const cachedGraphicImgsRef = useRef<Map<string, FabricImage>>(new Map())
   const layoutRef = useRef<CanvasLayout>({
     scale: 1,
     displayWidth: 0,
@@ -151,6 +158,7 @@ export function CanvasStage({
   const svgGridGroupRef = useRef<SVGGElement | null>(null)
 
   const textsRef = useRef<TextObject[]>(texts)
+  const textGraphicsRef = useRef<TextGraphicObject[]>(textGraphics)
   const shapesRef = useRef<ShapeObject[]>(shapes)
   const selectedIdRef = useRef<string | null>(selectedId)
   const cropAspectRef = useRef<number | null>(cropAspect)
@@ -162,6 +170,10 @@ export function CanvasStage({
   useEffect(() => {
     textsRef.current = texts
   }, [texts])
+
+  useEffect(() => {
+    textGraphicsRef.current = textGraphics
+  }, [textGraphics])
 
   useEffect(() => {
     shapesRef.current = shapes
@@ -281,7 +293,7 @@ export function CanvasStage({
       }
       const { kind, id } = active.data
       setSelectedId(id)
-      if (kind === 'text') setActiveTab('text')
+      if (kind === 'text' || kind === 'textGraphic') setActiveTab('text')
       else if (kind === 'shape') setActiveTab('shapes')
     }
 
@@ -422,6 +434,18 @@ export function CanvasStage({
           },
           true,
         )
+      } else if (kind === 'textGraphic' && id) {
+        updateTextGraphic(
+          id,
+          {
+            x: ((tagged.left ?? 0) - imgLeft) / safeScale,
+            y: ((tagged.top ?? 0) - imgTop) / safeScale,
+            width: Math.max(20, tagged.getScaledWidth() / safeScale),
+            height: Math.max(20, tagged.getScaledHeight() / safeScale),
+            rotation: tagged.angle ?? 0,
+          },
+          true,
+        )
       } else if (kind === 'shape' && id) {
         updateShape(
           id,
@@ -487,6 +511,20 @@ export function CanvasStage({
       }
       if (cancelled) return
 
+      // Preload any uncached SVG text graphic templates before mutating canvas
+      const graphicClones: Array<{ item: TextGraphicObject; node: FabricImage }> = []
+      for (const item of textGraphics) {
+        let baseImg = cachedGraphicImgsRef.current.get(item.src)
+        if (!baseImg) {
+          baseImg = await FabricImage.fromURL(item.src)
+          if (cancelled) return
+          cachedGraphicImgsRef.current.set(item.src, baseImg)
+        }
+        const node = await baseImg.clone()
+        if (cancelled) return
+        graphicClones.push({ item, node })
+      }
+
       const layout = computeLayout(
         image.width,
         image.height,
@@ -540,6 +578,49 @@ export function CanvasStage({
         }
       })
 
+      graphicClones.forEach(({ item, node }) => {
+        const srcW = node.width || item.width || 320
+        const srcH = node.height || item.height || 220
+        node.set({
+          left: layout.left + item.x * layout.scale,
+          top: layout.top + item.y * layout.scale,
+          scaleX: (item.width * layout.scale) / srcW,
+          scaleY: (item.height * layout.scale) / srcH,
+          angle: item.rotation,
+          opacity: (item.opacity ?? 100) / 100,
+          shadow: item.shadow?.enabled
+            ? new Shadow({
+                color: item.shadow.color,
+                blur: item.shadow.blur * layout.scale,
+                offsetX: item.shadow.offsetX * layout.scale,
+                offsetY: item.shadow.offsetY * layout.scale,
+                nonScaling: true,
+              })
+            : undefined,
+          originX: 'left',
+          originY: 'top',
+          selectable: !isCropping && !isMosaicMode,
+          evented: !isCropping && !isMosaicMode,
+          objectCaching: false,
+          cornerStyle: 'circle',
+          cornerSize: 9,
+          cornerColor: '#ffffff',
+          cornerStrokeColor: '#0d9488',
+          borderColor: '#0d9488',
+          borderScaleFactor: 1.5,
+          transparentCorners: false,
+          padding: 4,
+          controls: createFotorObjectControls(),
+        })
+        ;(node as TaggedObject).data = { kind: 'textGraphic', id: item.id }
+        canvas.add(node)
+        if (!isCropping && !isMosaicMode && item.id === selectedIdRef.current) {
+          canvas.setActiveObject(node)
+        }
+      })
+
+      const createdTextNodes: Array<{ item: TextObject; node: Textbox }> = []
+
       texts.forEach((item) => {
         const textNode = new Textbox(item.text, {
           left: layout.left + item.x * layout.scale,
@@ -560,6 +641,7 @@ export function CanvasStage({
                 blur: item.shadow.blur * layout.scale,
                 offsetX: item.shadow.offsetX * layout.scale,
                 offsetY: item.shadow.offsetY * layout.scale,
+                nonScaling: true,
               })
             : undefined,
           originX: 'left',
@@ -576,9 +658,11 @@ export function CanvasStage({
           borderScaleFactor: 1.5,
           transparentCorners: false,
           padding: 4,
-        }) as TaggedObject
+          controls: createFotorTextboxControls(),
+        }) as Textbox & TaggedObject
         textNode.data = { kind: 'text', id: item.id }
         canvas.add(textNode)
+        createdTextNodes.push({ item, node: textNode })
 
         if (!isCropping && !isMosaicMode && item.id === selectedIdRef.current) {
           canvas.setActiveObject(textNode)
@@ -690,6 +774,22 @@ export function CanvasStage({
 
       canvas.requestRenderAll()
       applyingRef.current = false
+
+      if (createdTextNodes.length > 0) {
+        const loadedAny = await Promise.all(
+          createdTextNodes.map(({ item }) =>
+            ensureFontLoaded(item.fontFamily, item.fontWeight, item.fontStyle),
+          ),
+        )
+        if (!cancelled && loadedAny.some(Boolean)) {
+          cache.clearFontCache()
+          createdTextNodes.forEach(({ node }) => {
+            node.initDimensions()
+            node.setCoords()
+          })
+          canvas.requestRenderAll()
+        }
+      }
     }
 
     void renderScene()
@@ -702,6 +802,7 @@ export function CanvasStage({
     previewSrc,
     isComparing,
     texts,
+    textGraphics,
     shapes,
     viewportSize,
     zoom,
@@ -982,6 +1083,14 @@ export function CanvasStage({
   }
 
   const hasChanges = hasPendingAdjustments(adjustments, filter, frame)
+  const showTextToolbar = Boolean(
+    image &&
+      !isCropping &&
+      !isMosaicMode &&
+      (activeTab === 'text' ||
+        texts.some((t) => t.id === selectedId) ||
+        textGraphics.some((g) => g.id === selectedId)),
+  )
   const displayZoomPct =
     zoom === 'fit'
       ? Math.round(layoutRef.current.scale * 100)
@@ -994,16 +1103,18 @@ export function CanvasStage({
   }
 
   return (
-    <div
-      ref={containerRef}
-      onDragOver={(e) => {
-        e.preventDefault()
-        setIsDraggingFile(true)
-      }}
-      onDragLeave={() => setIsDraggingFile(false)}
-      onDrop={handleDrop}
-      className="relative min-h-0 min-w-0 flex-1 overflow-auto bg-slate-100 dark:bg-[#0b0d12]"
-    >
+    <div className="relative flex min-h-0 min-w-0 w-full max-w-full flex-1 flex-col overflow-hidden bg-slate-100 dark:bg-[#0b0d12]">
+      {showTextToolbar && <TextToolbar />}
+      <div
+        ref={containerRef}
+        onDragOver={(e) => {
+          e.preventDefault()
+          setIsDraggingFile(true)
+        }}
+        onDragLeave={() => setIsDraggingFile(false)}
+        onDrop={handleDrop}
+        className="relative min-h-0 min-w-0 flex-1 overflow-auto overscroll-contain"
+      >
       <div
         className={image ? 'relative mx-auto' : 'hidden'}
         style={{ width: overlaySize.width, height: overlaySize.height }}
@@ -1109,14 +1220,14 @@ export function CanvasStage({
 
       {/* Bottom Floating Workspace Controls: Image Specs, Compare, Zoom */}
       {image && (
-        <div className="pointer-events-none sticky bottom-2 left-0 right-0 z-10 flex items-center justify-center px-2 sm:bottom-3 sm:justify-between sm:px-4">
+        <div className="pointer-events-none sticky bottom-2 left-0 right-0 z-10 flex items-center justify-end px-2 sm:bottom-3 sm:justify-between sm:px-4">
           <div className="pointer-events-auto hidden items-center gap-2 rounded-lg border border-slate-200/90 bg-white/90 px-2.5 py-1.5 text-[11px] font-medium text-slate-600 shadow-sm backdrop-blur-md dark:border-slate-800 dark:bg-slate-900/90 dark:text-slate-300 sm:flex">
             <span className="tabular-nums">
               {image.width} × {image.height} px
             </span>
           </div>
 
-          <div className="pointer-events-auto flex items-center gap-1 rounded-full border border-slate-200/90 bg-white/95 px-1.5 py-0.5 shadow-sm backdrop-blur-md dark:border-slate-800 dark:bg-slate-900/95 sm:ml-auto sm:gap-1.5 sm:rounded-lg sm:p-1">
+          <div className="pointer-events-auto ml-auto flex items-center gap-1 rounded-full border border-slate-200/90 bg-white/95 px-1.5 py-0.5 shadow-sm backdrop-blur-md dark:border-slate-800 dark:bg-slate-900/95 sm:gap-1.5 sm:rounded-lg sm:p-1">
             {hasChanges && (
               <>
                 <button
@@ -1189,6 +1300,7 @@ export function CanvasStage({
           onSelectSample={onSelectSample}
         />
       )}
+      </div>
     </div>
   )
 }

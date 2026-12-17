@@ -134,6 +134,7 @@ function PlatformIcon({ id }: { id: string }) {
 export function CropPanel() {
   const image = useEditorStore((s) => s.image)
   const texts = useEditorStore((s) => s.texts)
+  const textGraphics = useEditorStore((s) => s.textGraphics)
   const shapes = useEditorStore((s) => s.shapes)
   const adjustments = useEditorStore((s) => s.adjustments)
   const isCropping = useEditorStore((s) => s.isCropping)
@@ -242,6 +243,13 @@ export function CropPanel() {
           y: (t.y - cropRegion.y) * scaleY,
           width: t.width * scaleX,
           fontSize: Math.max(8, Math.round(t.fontSize * scaleY)),
+        })),
+        textGraphics: textGraphics.map((g) => ({
+          ...g,
+          x: (g.x - cropRegion.x) * scaleX,
+          y: (g.y - cropRegion.y) * scaleY,
+          width: Math.max(20, g.width * scaleX),
+          height: Math.max(20, g.height * scaleY),
         })),
         shapes: shapes.map((sh) => ({
           ...sh,
@@ -382,6 +390,13 @@ export function CropPanel() {
           y: t.y * scaleY,
           width: t.width * scaleX,
           fontSize: Math.max(8, Math.round(t.fontSize * scaleY)),
+        })),
+        textGraphics: textGraphics.map((g) => ({
+          ...g,
+          x: g.x * scaleX,
+          y: g.y * scaleY,
+          width: Math.max(20, g.width * scaleX),
+          height: Math.max(20, g.height * scaleY),
         })),
         shapes: shapes.map((s) => ({
           ...s,

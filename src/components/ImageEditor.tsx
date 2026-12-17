@@ -15,6 +15,7 @@ import type { EditorTab, ExportFormat } from '@/types/editor'
 export function ImageEditor() {
   const image = useEditorStore((s) => s.image)
   const texts = useEditorStore((s) => s.texts)
+  const textGraphics = useEditorStore((s) => s.textGraphics)
   const shapes = useEditorStore((s) => s.shapes)
   const adjustments = useEditorStore((s) => s.adjustments)
   const filter = useEditorStore((s) => s.filter)
@@ -76,6 +77,13 @@ export function ImageEditor() {
         width: t.width * scaleX,
         fontSize: Math.max(8, Math.round(t.fontSize * scaleY)),
       })),
+      textGraphics: textGraphics.map((g) => ({
+        ...g,
+        x: (g.x - cropRegion.x) * scaleX,
+        y: (g.y - cropRegion.y) * scaleY,
+        width: Math.max(20, g.width * scaleX),
+        height: Math.max(20, g.height * scaleY),
+      })),
       shapes: shapes.map((sh) => ({
         ...sh,
         x: (sh.x - cropRegion.x) * scaleX,
@@ -91,6 +99,7 @@ export function ImageEditor() {
     cropCornerRadius,
     cropTargetSize,
     texts,
+    textGraphics,
     shapes,
     setIsCropping,
     commitState,
@@ -144,6 +153,7 @@ export function ImageEditor() {
         frame,
         shapes,
         texts,
+        textGraphics,
         format: exportFormat,
       })
       const ext = exportFormat === 'jpeg' ? 'jpg' : exportFormat
@@ -157,7 +167,7 @@ export function ImageEditor() {
   }
 
   return (
-    <main className="flex h-dvh flex-col overflow-hidden bg-slate-50 text-slate-900 dark:bg-[#0b0d12] dark:text-slate-100">
+    <main className="flex h-dvh w-full max-w-full flex-col overflow-hidden overscroll-none bg-slate-50 text-slate-900 dark:bg-[#0b0d12] dark:text-slate-100">
       <input
         ref={fileInputRef}
         type="file"
@@ -176,7 +186,7 @@ export function ImageEditor() {
         onDownload={handleDownload}
       />
 
-      <div className="flex min-h-0 flex-1 flex-col-reverse overflow-hidden md:flex-row">
+      <div className="flex min-h-0 min-w-0 w-full flex-1 flex-col-reverse overflow-hidden md:flex-row">
         <EditorSidebar
           mobileMenuOpen={mobileMenuOpen}
           onOpenMobileMenu={() => setMobileMenuOpen(true)}

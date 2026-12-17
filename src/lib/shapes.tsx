@@ -8,6 +8,7 @@ import {
   type FabricObject,
   type FabricObjectProps,
 } from 'fabric'
+import { createFotorObjectControls } from '@/lib/fabricControls'
 import type { ShapeObject, ShapeType, StrokeStyle } from '@/types/editor'
 
 export const shapeOptions: Array<{ id: ShapeType; label: string }> = [
@@ -268,6 +269,7 @@ export function createFabricShape(
     borderScaleFactor: 1.5,
     transparentCorners: false,
     padding: 4,
+    ...(interactive ? { controls: createFotorObjectControls() } : {}),
     data: { kind: 'shape', id: shape.id },
   }
 
