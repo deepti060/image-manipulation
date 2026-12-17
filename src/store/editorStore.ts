@@ -4,6 +4,7 @@ import {
   DEFAULT_ADJUSTMENTS,
   DEFAULT_FILTER,
   DEFAULT_FRAME,
+  DEFAULT_TEXT_DRAFT,
   type CropRegion,
   type CropShapeType,
   type CropTargetSize,
@@ -19,6 +20,8 @@ import {
   type ShapeType,
   type StrokeStyle,
   type TextAlign,
+  type TextDraftSettings,
+  type TextGraphicObject,
   type TextObject,
 } from '@/types/editor'
 
@@ -38,13 +41,17 @@ export type {
   ShapeType,
   StrokeStyle,
   TextAlign,
+  TextDraftSettings,
+  TextGraphicObject,
   TextObject,
 }
 
 type EditorStore = {
   image: ImageState | null
   texts: TextObject[]
+  textGraphics: TextGraphicObject[]
   shapes: ShapeObject[]
+  textDraft: TextDraftSettings
   adjustments: ImageAdjustments
   filter: FilterSettings
   frame: FrameSettings
@@ -112,6 +119,14 @@ type EditorStore = {
 
   addText: (text: TextObject) => void
   updateText: (id: string, updates: Partial<TextObject>, recordHistory?: boolean) => void
+  addTextGraphic: (graphic: TextGraphicObject) => void
+  addTextTemplate: (payload: { texts: TextObject[]; graphic: TextGraphicObject | null }) => void
+  updateTextGraphic: (
+    id: string,
+    updates: Partial<TextGraphicObject>,
+    recordHistory?: boolean,
+  ) => void
+  setTextDraft: (updates: Partial<TextDraftSettings>) => void
   addShape: (shape: ShapeObject) => void
   updateShape: (id: string, updates: Partial<ShapeObject>, recordHistory?: boolean) => void
   deleteSelected: (id: string) => void
@@ -123,6 +138,7 @@ function makeSnapshot(state: EditorStore): EditorSnapshot {
   return {
     image: state.image,
     texts: state.texts,
+    textGraphics: state.textGraphics,
     shapes: state.shapes,
     adjustments: { ...state.adjustments },
     filter: { ...state.filter },
@@ -133,7 +149,9 @@ function makeSnapshot(state: EditorStore): EditorSnapshot {
 export const useEditorStore = create<EditorStore>((set, get) => ({
   image: null,
   texts: [],
+  textGraphics: [],
   shapes: [],
+  textDraft: { ...DEFAULT_TEXT_DRAFT, shadow: { ...DEFAULT_TEXT_DRAFT.shadow } },
   adjustments: { ...DEFAULT_ADJUSTMENTS },
   filter: { ...DEFAULT_FILTER },
   frame: { ...DEFAULT_FRAME },
@@ -184,6 +202,7 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
       const base = {
         image,
         texts: [],
+        textGraphics: [],
         shapes: [],
         adjustments: { ...DEFAULT_ADJUSTMENTS },
         filter: { ...DEFAULT_FILTER },
@@ -215,6 +234,7 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
     set((state) => ({
       image: next.image !== undefined ? next.image : state.image,
       texts: next.texts !== undefined ? next.texts : state.texts,
+      textGraphics: next.textGraphics !== undefined ? next.textGraphics : state.textGraphics,
       shapes: next.shapes !== undefined ? next.shapes : state.shapes,
       adjustments: next.adjustments !== undefined ? next.adjustments : state.adjustments,
       filter: next.filter !== undefined ? next.filter : state.filter,
@@ -349,6 +369,48 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
       }
     }),
 
+  addTextGraphic: (graphic) =>
+    set((state) => ({
+      textGraphics: [...state.textGraphics, graphic],
+      selectedId: graphic.id,
+      isCropping: false,
+      history: [...state.history.slice(-29), makeSnapshot(state)],
+      future: [],
+    })),
+
+  addTextTemplate: ({ texts, graphic }) =>
+    set((state) => ({
+      texts: [...state.texts, ...texts],
+      textGraphics: graphic ? [...state.textGraphics, graphic] : state.textGraphics,
+      selectedId: texts[0]?.id ?? graphic?.id ?? state.selectedId,
+      isCropping: false,
+      history: [...state.history.slice(-29), makeSnapshot(state)],
+      future: [],
+    })),
+
+  updateTextGraphic: (id, updates, recordHistory = true) =>
+    set((state) => {
+      if (!state.textGraphics.some((item) => item.id === id)) return state
+      const nextGraphics = state.textGraphics.map((item) =>
+        item.id === id ? { ...item, ...updates } : item,
+      )
+      if (!recordHistory) return { textGraphics: nextGraphics }
+      return {
+        textGraphics: nextGraphics,
+        history: [...state.history.slice(-29), makeSnapshot(state)],
+        future: [],
+      }
+    }),
+
+  setTextDraft: (updates) =>
+    set((state) => ({
+      textDraft: {
+        ...state.textDraft,
+        ...updates,
+        shadow: updates.shadow ? { ...updates.shadow } : state.textDraft.shadow,
+      },
+    })),
+
   addShape: (shape) =>
     set((state) => ({
       shapes: [...state.shapes, shape],
@@ -375,12 +437,18 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
   deleteSelected: (id) =>
     set((state) => {
       const nextTexts = state.texts.filter((item) => item.id !== id)
+      const nextGraphics = state.textGraphics.filter((item) => item.id !== id)
       const nextShapes = state.shapes.filter((item) => item.id !== id)
-      if (nextTexts.length === state.texts.length && nextShapes.length === state.shapes.length) {
+      if (
+        nextTexts.length === state.texts.length &&
+        nextGraphics.length === state.textGraphics.length &&
+        nextShapes.length === state.shapes.length
+      ) {
         return state
       }
       return {
         texts: nextTexts,
+        textGraphics: nextGraphics,
         shapes: nextShapes,
         selectedId: state.selectedId === id ? null : state.selectedId,
         history: [...state.history.slice(-29), makeSnapshot(state)],
@@ -395,6 +463,7 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
     set({
       image: previous.image,
       texts: previous.texts,
+      textGraphics: previous.textGraphics,
       shapes: previous.shapes,
       adjustments: previous.adjustments,
       filter: previous.filter,
@@ -417,6 +486,7 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
     set({
       image: next.image,
       texts: next.texts,
+      textGraphics: next.textGraphics,
       shapes: next.shapes,
       adjustments: next.adjustments,
       filter: next.filter,

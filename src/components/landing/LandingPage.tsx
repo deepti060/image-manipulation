@@ -505,7 +505,7 @@ export function LandingPage() {
               {FEATURES.map(({ Icon, title, desc }) => (
                 <div
                   key={title}
-                  className="flex flex-col items-center gap-2 rounded-full bg-brand-50/70 px-4 py-3 text-center dark:bg-slate-900/70 sm:flex-row sm:gap-3.5 sm:px-4 sm:text-left"
+                  className="flex flex-col items-center gap-2 rounded-2xl bg-brand-50/70 px-3 py-3 text-center dark:bg-slate-900/70 sm:flex-row sm:gap-3.5 sm:rounded-full sm:px-4 sm:text-left"
                 >
                   <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-brand-100 text-brand-600 dark:bg-brand-500/15 dark:text-brand-400 sm:h-14 sm:w-14">
                     <Icon className="h-5 w-5 sm:h-6 sm:w-6" />

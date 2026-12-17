@@ -1,4 +1,5 @@
-import { FabricImage, Shadow, StaticCanvas, Textbox } from 'fabric'
+import { cache, FabricImage, Shadow, StaticCanvas, Textbox } from 'fabric'
+import { ensureFontLoaded } from '@/lib/fontLoader'
 import { createFabricShape } from '@/lib/shapes'
 import { hasPendingAdjustments, renderProcessedDataUrl } from '@/lib/imageProcessing/adjustments'
 import {
@@ -9,6 +10,7 @@ import {
   type ImageAdjustments,
   type ImageState,
   type ShapeObject,
+  type TextGraphicObject,
   type TextObject,
 } from '@/types/editor'
 
@@ -149,6 +151,7 @@ export async function exportComposition(params: {
   frame?: FrameSettings
   shapes: ShapeObject[]
   texts: TextObject[]
+  textGraphics?: TextGraphicObject[]
   format: ExportFormat
   quality?: number
 }): Promise<string> {
@@ -159,6 +162,7 @@ export async function exportComposition(params: {
     frame = DEFAULT_FRAME,
     shapes,
     texts,
+    textGraphics = [],
     format,
     quality = 0.92,
   } = params
@@ -184,6 +188,41 @@ export async function exportComposition(params: {
     staticCanvas.add(createFabricShape(sh, 1, 0, 0, false))
   })
 
+  for (const item of textGraphics) {
+    const graphicNode = await FabricImage.fromURL(item.src)
+    const srcW = graphicNode.width || item.width || 320
+    const srcH = graphicNode.height || item.height || 220
+    graphicNode.set({
+      left: item.x,
+      top: item.y,
+      scaleX: item.width / srcW,
+      scaleY: item.height / srcH,
+      angle: item.rotation,
+      opacity: (item.opacity ?? 100) / 100,
+      shadow: item.shadow?.enabled
+        ? new Shadow({
+            color: item.shadow.color,
+            blur: item.shadow.blur,
+            offsetX: item.shadow.offsetX,
+            offsetY: item.shadow.offsetY,
+            nonScaling: true,
+          })
+        : undefined,
+      originX: 'left',
+      originY: 'top',
+    })
+    staticCanvas.add(graphicNode)
+  }
+
+  if (texts.length > 0) {
+    const loadedAny = await Promise.all(
+      texts.map((t) => ensureFontLoaded(t.fontFamily, t.fontWeight, t.fontStyle)),
+    )
+    if (loadedAny.some(Boolean)) {
+      cache.clearFontCache()
+    }
+  }
+
   texts.forEach((item) => {
     const textNode = new Textbox(item.text, {
       left: item.x,
@@ -204,6 +243,7 @@ export async function exportComposition(params: {
             blur: item.shadow.blur,
             offsetX: item.shadow.offsetX,
             offsetY: item.shadow.offsetY,
+            nonScaling: true,
           })
         : undefined,
       originX: 'left',

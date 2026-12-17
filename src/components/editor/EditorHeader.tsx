@@ -60,7 +60,7 @@ export function EditorHeader({
             className="flex shrink-0 items-center gap-1.5 text-xs font-extrabold tracking-tight text-slate-900 transition hover:text-teal-600 dark:text-white dark:hover:text-teal-400 min-[380px]:text-sm sm:gap-2"
           >
             <BrandLogo size="sm" className="sm:h-8 sm:w-8" />
-            <span>PIXORA</span>
+            <span className="hidden min-[340px]:inline">PIXORA</span>
           </Link>
 
           <span className="hidden h-5 w-px bg-slate-200 dark:bg-slate-800 md:inline-block" />

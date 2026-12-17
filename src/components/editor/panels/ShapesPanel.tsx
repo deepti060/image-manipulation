@@ -11,6 +11,7 @@ import { RangeSlider } from '../ui/RangeSlider'
 export function ShapesPanel() {
   const image = useEditorStore((s) => s.image)
   const texts = useEditorStore((s) => s.texts)
+  const textGraphics = useEditorStore((s) => s.textGraphics)
   const shapes = useEditorStore((s) => s.shapes)
   const adjustments = useEditorStore((s) => s.adjustments)
   const filter = useEditorStore((s) => s.filter)
@@ -35,6 +36,7 @@ export function ShapesPanel() {
     dragSnapshotRef.current = {
       image,
       texts,
+      textGraphics,
       shapes,
       adjustments: { ...adjustments },
       filter: { ...filter },

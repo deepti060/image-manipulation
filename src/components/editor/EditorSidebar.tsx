@@ -106,11 +106,11 @@ export function EditorSidebar({
   const promptOpen = showUploadPrompt && !image
 
   return (
-    <aside className="relative flex w-full shrink-0 flex-col-reverse bg-transparent md:h-auto md:w-auto md:flex-row md:border-r md:border-slate-200 md:bg-white dark:md:border-slate-800 dark:md:bg-[#161922]">
+    <aside className="relative flex w-full min-w-0 max-w-full shrink-0 flex-col-reverse overflow-hidden bg-transparent md:h-auto md:w-auto md:overflow-visible md:flex-row md:border-r md:border-slate-200 md:bg-white dark:md:border-slate-800 dark:md:bg-[#161922]">
       {/* Navigation Rail: horizontal bottom bar on mobile, vertical left rail on tablet/desktop */}
       <nav
         aria-label="Editor tools"
-        className="flex w-full shrink-0 items-center justify-around border-t border-slate-200 bg-white/95 px-1 py-1.5 pb-[max(0.375rem,env(safe-area-inset-bottom))] backdrop-blur-md dark:border-slate-800 dark:bg-[#11131a]/95 md:w-[68px] md:flex-col md:justify-start md:gap-1 md:overflow-y-auto md:border-t-0 md:border-r md:bg-slate-50/95 md:px-1.5 md:py-3 dark:md:bg-[#11131a] lg:w-[74px]"
+        className="flex w-full min-w-0 max-w-full shrink-0 items-center justify-between gap-0.5 overflow-hidden border-t border-slate-200 bg-white/95 px-1 py-1.5 pb-[max(0.375rem,env(safe-area-inset-bottom))] backdrop-blur-md dark:border-slate-800 dark:bg-[#11131a]/95 md:w-[68px] md:flex-col md:justify-start md:gap-1 md:overflow-y-auto md:border-t-0 md:border-r md:bg-slate-50/95 md:px-1.5 md:py-3 dark:md:bg-[#11131a] lg:w-[74px]"
       >
         {NAV_TABS.map(({ id, label, Icon }) => {
           const isTabActive = activeTab === id && !collapsed
@@ -132,22 +132,22 @@ export function EditorSidebar({
                   if (collapsed) setCollapsed(false)
                 }
               }}
-              className={`group flex min-w-0 flex-1 cursor-pointer flex-col items-center justify-center gap-0.5 rounded-xl py-1 transition md:flex-none md:gap-1 md:py-2 ${
+              className={`group flex min-w-0 flex-1 basis-0 cursor-pointer flex-col items-center justify-center gap-0.5 rounded-xl px-0.5 py-1 transition md:flex-none md:basis-auto md:gap-1 md:px-0 md:py-2 ${
                 isTabActive
                   ? 'text-teal-600 dark:text-teal-400'
                   : 'text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100'
               }`}
             >
               <span
-                className={`flex h-7 w-9 items-center justify-center rounded-lg transition md:h-10 md:w-10 md:rounded-xl ${
+                className={`flex h-7 w-8 items-center justify-center rounded-lg transition sm:w-9 md:h-10 md:w-10 md:rounded-xl ${
                   isTabActive
                     ? 'bg-teal-600 text-white shadow-xs dark:bg-teal-500 dark:text-white'
                     : 'group-hover:bg-slate-200/70 dark:group-hover:bg-slate-800/80'
                 }`}
               >
-                <Icon className="h-[18px] w-[18px] md:h-5 md:w-5" strokeWidth={1.8} />
+                <Icon className="h-[17px] w-[17px] sm:h-[18px] sm:w-[18px] md:h-5 md:w-5" strokeWidth={1.8} />
               </span>
-              <span className="max-w-full truncate px-0.5 text-[10px] font-semibold tracking-tight md:text-[11px]">
+              <span className="w-full truncate text-center text-[9.5px] font-semibold tracking-tight min-[375px]:text-[10px] md:text-[11px]">
                 {label}
               </span>
             </button>
@@ -268,7 +268,7 @@ export function EditorSidebar({
         <div
           className={`${
             !image ? 'hidden md:flex' : 'flex'
-          } w-full flex-col overflow-hidden rounded-t-2xl border-t border-slate-200/90 bg-white shadow-[0_-8px_28px_rgba(15,23,42,0.08)] dark:border-slate-800 dark:bg-[#161922] dark:shadow-[0_-8px_28px_rgba(0,0,0,0.45)] md:h-auto md:max-h-none md:w-[276px] md:rounded-none md:border-t-0 md:shadow-none dark:md:shadow-none lg:w-[316px]`}
+          } w-full min-w-0 max-w-full flex-col overflow-hidden rounded-t-2xl border-t border-slate-200/90 bg-white shadow-[0_-8px_28px_rgba(15,23,42,0.08)] dark:border-slate-800 dark:bg-[#161922] dark:shadow-[0_-8px_28px_rgba(0,0,0,0.45)] md:h-auto md:max-h-none md:w-[276px] md:rounded-none md:border-t-0 md:shadow-none dark:md:shadow-none lg:w-[316px]`}
         >
           {/* Mobile Bottom-Sheet Header */}
           {image && (
@@ -326,7 +326,9 @@ export function EditorSidebar({
               if (!image) setShowUploadPrompt(true)
             }}
             className={`editor-scrollbar overflow-y-auto p-3.5 sm:p-4 md:h-auto md:max-h-none md:flex-1 ${
-              mobileExpanded ? 'h-[46dvh] max-h-[420px]' : 'h-[28dvh] max-h-[240px]'
+              mobileExpanded
+                ? 'h-[48dvh] max-h-[430px]'
+                : 'h-[31dvh] min-h-[210px] max-h-[270px]'
             } ${!image ? 'cursor-pointer' : ''}`}
           >
             <div
