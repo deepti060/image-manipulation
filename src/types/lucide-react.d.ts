@@ -43,6 +43,7 @@ declare module 'lucide-react' {
   export const Frame: LucideIcon
   export const Gem: LucideIcon
   export const Grid3x3: LucideIcon
+  export const Group: LucideIcon
   export const Heart: LucideIcon
   export const HelpCircle: LucideIcon
   export const Hexagon: LucideIcon
@@ -54,6 +55,7 @@ declare module 'lucide-react' {
   export const Layers: LucideIcon
   export const LayoutDashboard: LucideIcon
   export const LayoutGrid: LucideIcon
+  export const LayoutTemplate: LucideIcon
   export const Lock: LucideIcon
   export const LogIn: LucideIcon
   export const LogOut: LucideIcon
@@ -95,6 +97,7 @@ declare module 'lucide-react' {
   export const Type: LucideIcon
   export const Underline: LucideIcon
   export const Undo2: LucideIcon
+  export const Ungroup: LucideIcon
   export const Unlock: LucideIcon
   export const Upload: LucideIcon
   export const User: LucideIcon

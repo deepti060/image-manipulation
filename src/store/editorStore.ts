@@ -5,6 +5,8 @@ import {
   DEFAULT_FILTER,
   DEFAULT_FRAME,
   DEFAULT_TEXT_DRAFT,
+  type CollageCellPhoto,
+  type CollageState,
   type CropRegion,
   type CropShapeType,
   type CropTargetSize,
@@ -26,6 +28,8 @@ import {
 } from '@/types/editor'
 
 export type {
+  CollageCellPhoto,
+  CollageState,
   CropRegion,
   CropShapeType,
   CropTargetSize,
@@ -48,9 +52,12 @@ export type {
 
 type EditorStore = {
   image: ImageState | null
+  collage: CollageState | null
+  selectedCollageCell: number | null
   texts: TextObject[]
   textGraphics: TextGraphicObject[]
   shapes: ShapeObject[]
+  ungroupedGroupIds: string[]
   textDraft: TextDraftSettings
   adjustments: ImageAdjustments
   filter: FilterSettings
@@ -89,6 +96,12 @@ type EditorStore = {
   setZoom: (zoom: number | 'fit') => void
   setIsComparing: (comparing: boolean) => void
   loadImage: (image: ImageState, pushHistory?: boolean) => void
+  setCollage: (
+    collage: CollageState | null,
+    nextImage: ImageState | null,
+    recordHistory?: boolean,
+  ) => void
+  setSelectedCollageCell: (cellIndex: number | null) => void
   commitState: (next: Partial<EditorSnapshot>) => void
   pushHistorySnapshot: (snapshot: EditorSnapshot) => void
 
@@ -126,6 +139,13 @@ type EditorStore = {
     updates: Partial<TextGraphicObject>,
     recordHistory?: boolean,
   ) => void
+  updateTextGroup: (
+    textUpdates: Array<{ id: string; updates: Partial<TextObject> }>,
+    graphicUpdates: Array<{ id: string; updates: Partial<TextGraphicObject> }>,
+    recordHistory?: boolean,
+  ) => void
+  ungroupTemplate: (groupId: string) => void
+  regroupTemplate: (groupId: string) => void
   setTextDraft: (updates: Partial<TextDraftSettings>) => void
   addShape: (shape: ShapeObject) => void
   updateShape: (id: string, updates: Partial<ShapeObject>, recordHistory?: boolean) => void
@@ -137,9 +157,11 @@ type EditorStore = {
 function makeSnapshot(state: EditorStore): EditorSnapshot {
   return {
     image: state.image,
+    collage: state.collage,
     texts: state.texts,
     textGraphics: state.textGraphics,
     shapes: state.shapes,
+    ungroupedGroupIds: state.ungroupedGroupIds,
     adjustments: { ...state.adjustments },
     filter: { ...state.filter },
     frame: { ...state.frame },
@@ -148,9 +170,12 @@ function makeSnapshot(state: EditorStore): EditorSnapshot {
 
 export const useEditorStore = create<EditorStore>((set, get) => ({
   image: null,
+  collage: null,
+  selectedCollageCell: null,
   texts: [],
   textGraphics: [],
   shapes: [],
+  ungroupedGroupIds: [],
   textDraft: { ...DEFAULT_TEXT_DRAFT, shadow: { ...DEFAULT_TEXT_DRAFT.shadow } },
   adjustments: { ...DEFAULT_ADJUSTMENTS },
   filter: { ...DEFAULT_FILTER },
@@ -201,9 +226,12 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
     set((state) => {
       const base = {
         image,
+        collage: null,
+        selectedCollageCell: null,
         texts: [],
         textGraphics: [],
         shapes: [],
+        ungroupedGroupIds: [],
         adjustments: { ...DEFAULT_ADJUSTMENTS },
         filter: { ...DEFAULT_FILTER },
         frame: { ...DEFAULT_FRAME },
@@ -230,9 +258,29 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
       }
     }),
 
+  setCollage: (collage, nextImage, recordHistory = true) =>
+    set((state) => {
+      const base = {
+        collage,
+        image: nextImage !== undefined ? nextImage : state.image,
+        isCropping: false,
+        isMosaicMode: false,
+        selectedId: null,
+      }
+      if (!recordHistory) return base
+      return {
+        ...base,
+        history: [...state.history.slice(-29), makeSnapshot(state)],
+        future: [],
+      }
+    }),
+
+  setSelectedCollageCell: (selectedCollageCell) => set({ selectedCollageCell }),
+
   commitState: (next) =>
     set((state) => ({
       image: next.image !== undefined ? next.image : state.image,
+      collage: next.collage !== undefined ? next.collage : state.collage,
       texts: next.texts !== undefined ? next.texts : state.texts,
       textGraphics: next.textGraphics !== undefined ? next.textGraphics : state.textGraphics,
       shapes: next.shapes !== undefined ? next.shapes : state.shapes,
@@ -379,14 +427,20 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
     })),
 
   addTextTemplate: ({ texts, graphic }) =>
-    set((state) => ({
-      texts: [...state.texts, ...texts],
-      textGraphics: graphic ? [...state.textGraphics, graphic] : state.textGraphics,
-      selectedId: texts[0]?.id ?? graphic?.id ?? state.selectedId,
-      isCropping: false,
-      history: [...state.history.slice(-29), makeSnapshot(state)],
-      future: [],
-    })),
+    set((state) => {
+      const totalItems = texts.length + (graphic ? 1 : 0)
+      const groupId = texts[0]?.groupId ?? graphic?.groupId
+      const nextSelected =
+        totalItems > 1 && groupId ? groupId : (texts[0]?.id ?? graphic?.id ?? state.selectedId)
+      return {
+        texts: [...state.texts, ...texts],
+        textGraphics: graphic ? [...state.textGraphics, graphic] : state.textGraphics,
+        selectedId: nextSelected,
+        isCropping: false,
+        history: [...state.history.slice(-29), makeSnapshot(state)],
+        future: [],
+      }
+    }),
 
   updateTextGraphic: (id, updates, recordHistory = true) =>
     set((state) => {
@@ -397,6 +451,65 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
       if (!recordHistory) return { textGraphics: nextGraphics }
       return {
         textGraphics: nextGraphics,
+        history: [...state.history.slice(-29), makeSnapshot(state)],
+        future: [],
+      }
+    }),
+
+  updateTextGroup: (textUpdates, graphicUpdates, recordHistory = true) =>
+    set((state) => {
+      const textMap = new Map(textUpdates.map((u) => [u.id, u.updates]))
+      const graphicMap = new Map(graphicUpdates.map((u) => [u.id, u.updates]))
+      if (textMap.size === 0 && graphicMap.size === 0) return state
+      const nextTexts =
+        textMap.size > 0
+          ? state.texts.map((item) => {
+              const upd = textMap.get(item.id)
+              return upd ? { ...item, ...upd } : item
+            })
+          : state.texts
+      const nextGraphics =
+        graphicMap.size > 0
+          ? state.textGraphics.map((item) => {
+              const upd = graphicMap.get(item.id)
+              return upd ? { ...item, ...upd } : item
+            })
+          : state.textGraphics
+      if (!recordHistory) return { texts: nextTexts, textGraphics: nextGraphics }
+      return {
+        texts: nextTexts,
+        textGraphics: nextGraphics,
+        history: [...state.history.slice(-29), makeSnapshot(state)],
+        future: [],
+      }
+    }),
+
+  ungroupTemplate: (groupId) =>
+    set((state) => {
+      const firstMember =
+        state.texts.find((t) => t.groupId === groupId) ??
+        state.textGraphics.find((g) => g.groupId === groupId)
+      if (!firstMember) return state
+      const nextUngrouped = state.ungroupedGroupIds.includes(groupId)
+        ? state.ungroupedGroupIds
+        : [...state.ungroupedGroupIds, groupId]
+      return {
+        ungroupedGroupIds: nextUngrouped,
+        selectedId: state.selectedId === groupId ? firstMember.id : state.selectedId,
+        history: [...state.history.slice(-29), makeSnapshot(state)],
+        future: [],
+      }
+    }),
+
+  regroupTemplate: (groupId) =>
+    set((state) => {
+      const count =
+        state.texts.filter((t) => t.groupId === groupId).length +
+        state.textGraphics.filter((g) => g.groupId === groupId).length
+      if (count < 2) return state
+      return {
+        ungroupedGroupIds: state.ungroupedGroupIds.filter((id) => id !== groupId),
+        selectedId: groupId,
         history: [...state.history.slice(-29), makeSnapshot(state)],
         future: [],
       }
@@ -436,8 +549,15 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
 
   deleteSelected: (id) =>
     set((state) => {
-      const nextTexts = state.texts.filter((item) => item.id !== id)
-      const nextGraphics = state.textGraphics.filter((item) => item.id !== id)
+      const isGroup =
+        state.texts.some((t) => t.groupId === id) ||
+        state.textGraphics.some((g) => g.groupId === id)
+      const nextTexts = isGroup
+        ? state.texts.filter((item) => item.groupId !== id)
+        : state.texts.filter((item) => item.id !== id)
+      const nextGraphics = isGroup
+        ? state.textGraphics.filter((item) => item.groupId !== id)
+        : state.textGraphics.filter((item) => item.id !== id)
       const nextShapes = state.shapes.filter((item) => item.id !== id)
       if (
         nextTexts.length === state.texts.length &&
@@ -450,6 +570,9 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
         texts: nextTexts,
         textGraphics: nextGraphics,
         shapes: nextShapes,
+        ungroupedGroupIds: isGroup
+          ? state.ungroupedGroupIds.filter((g) => g !== id)
+          : state.ungroupedGroupIds,
         selectedId: state.selectedId === id ? null : state.selectedId,
         history: [...state.history.slice(-29), makeSnapshot(state)],
         future: [],
@@ -462,9 +585,12 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
     if (!previous) return
     set({
       image: previous.image,
+      collage: previous.collage ?? null,
+      selectedCollageCell: null,
       texts: previous.texts,
       textGraphics: previous.textGraphics,
       shapes: previous.shapes,
+      ungroupedGroupIds: previous.ungroupedGroupIds ?? [],
       adjustments: previous.adjustments,
       filter: previous.filter,
       frame: previous.frame,
@@ -485,9 +611,12 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
     if (!next) return
     set({
       image: next.image,
+      collage: next.collage ?? null,
+      selectedCollageCell: null,
       texts: next.texts,
       textGraphics: next.textGraphics,
       shapes: next.shapes,
+      ungroupedGroupIds: next.ungroupedGroupIds ?? [],
       adjustments: next.adjustments,
       filter: next.filter,
       frame: next.frame,

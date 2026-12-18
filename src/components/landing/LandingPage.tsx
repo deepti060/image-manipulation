@@ -9,6 +9,8 @@ import {
   Frame,
   Gem,
   Infinity as InfinityIcon,
+  LayoutGrid,
+  LayoutTemplate,
   Play,
   Shapes,
   ShieldCheck,
@@ -105,6 +107,10 @@ function getStudioTabIcon(tab: EditorTab) {
       return Type
     case 'shapes':
       return Shapes
+    case 'collage':
+      return LayoutGrid
+    case 'templates':
+      return LayoutTemplate
   }
 }
 

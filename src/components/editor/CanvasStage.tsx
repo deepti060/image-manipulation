@@ -1,16 +1,21 @@
 'use client'
 
 import { Eye, Maximize2, Minus, Plus } from 'lucide-react'
+import { CollageCanvasOverlay } from './CollageCanvasOverlay'
 import { EmptyUploadStage } from './EmptyUploadStage'
 import { TextToolbar } from './TextToolbar'
-import { useCallback, useEffect, useRef, useState, type DragEvent } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from 'react'
 import {
   cache,
   Canvas as FabricCanvas,
   FabricImage,
+  filters,
+  Group,
+  Point,
   Rect,
   Shadow,
   Textbox,
+  util,
   type FabricObject,
 } from 'fabric'
 import { ensureFontLoaded } from '@/lib/fontLoader'
@@ -22,13 +27,17 @@ import {
 import { hasPendingAdjustments } from '@/lib/imageProcessing/adjustments'
 import { applyMosaicWithMask, generateMosaicCanvas } from '@/lib/imageProcessing/mosaic'
 import { loadHtmlImage } from '@/lib/imageProcessing/transforms'
-import { createFotorObjectControls, createFotorTextboxControls } from '@/lib/fabricControls'
+import {
+  createFotorGroupControls,
+  createFotorObjectControls,
+  createFotorTextboxControls,
+} from '@/lib/fabricControls'
 import { createFabricShape } from '@/lib/shapes'
 import { useEditorStore } from '@/store/editorStore'
 import type { CropRegion, ShapeObject, TextGraphicObject, TextObject } from '@/types/editor'
 
 type TaggedObject = FabricObject & {
-  data?: { kind: 'text' | 'textGraphic' | 'shape' | 'crop'; id?: string }
+  data?: { kind: 'text' | 'textGraphic' | 'textGroup' | 'shape' | 'crop'; id?: string }
 }
 
 type CanvasLayout = {
@@ -80,10 +89,12 @@ export function CanvasStage({
   onSelectSample,
 }: CanvasStageProps) {
   const image = useEditorStore((s) => s.image)
+  const collage = useEditorStore((s) => s.collage)
   const activeTab = useEditorStore((s) => s.activeTab)
   const texts = useEditorStore((s) => s.texts)
   const textGraphics = useEditorStore((s) => s.textGraphics)
   const shapes = useEditorStore((s) => s.shapes)
+  const ungroupedGroupIds = useEditorStore((s) => s.ungroupedGroupIds)
   const adjustments = useEditorStore((s) => s.adjustments)
   const filter = useEditorStore((s) => s.filter)
   const frame = useEditorStore((s) => s.frame)
@@ -116,6 +127,7 @@ export function CanvasStage({
   const commitState = useEditorStore((s) => s.commitState)
   const updateText = useEditorStore((s) => s.updateText)
   const updateTextGraphic = useEditorStore((s) => s.updateTextGraphic)
+  const updateTextGroup = useEditorStore((s) => s.updateTextGroup)
   const updateShape = useEditorStore((s) => s.updateShape)
 
   const [viewportSize, setViewportSize] = useState({ width: 360, height: 400 })
@@ -142,6 +154,16 @@ export function CanvasStage({
   const applyingRef = useRef(false)
   const cachedFabricImgRef = useRef<{ src: string; instance: FabricImage } | null>(null)
   const cachedGraphicImgsRef = useRef<Map<string, FabricImage>>(new Map())
+  const pendingInlineEditIdRef = useRef<string | null>(null)
+
+  const expandedGroupId = useMemo(() => {
+    if (!selectedId) return null
+    const t = texts.find((item) => item.id === selectedId)
+    if (t?.groupId && !ungroupedGroupIds.includes(t.groupId)) return t.groupId
+    const g = textGraphics.find((item) => item.id === selectedId)
+    if (g?.groupId && !ungroupedGroupIds.includes(g.groupId)) return g.groupId
+    return null
+  }, [selectedId, texts, textGraphics, ungroupedGroupIds])
   const layoutRef = useRef<CanvasLayout>({
     scale: 1,
     displayWidth: 0,
@@ -293,7 +315,7 @@ export function CanvasStage({
       }
       const { kind, id } = active.data
       setSelectedId(id)
-      if (kind === 'text' || kind === 'textGraphic') setActiveTab('text')
+      if (kind === 'text' || kind === 'textGraphic' || kind === 'textGroup') setActiveTab('text')
       else if (kind === 'shape') setActiveTab('shapes')
     }
 
@@ -412,15 +434,66 @@ export function CanvasStage({
       }
 
       const { kind, id } = tagged.data
-      if (kind === 'text' && id && tagged instanceof Textbox) {
+      if (kind === 'textGroup' && id && tagged instanceof Group) {
+        const textUpdates: Array<{ id: string; updates: Partial<TextObject> }> = []
+        const graphicUpdates: Array<{ id: string; updates: Partial<TextGraphicObject> }> = []
+
+        tagged.getObjects().forEach((child) => {
+          const cTagged = child as TaggedObject
+          const cKind = cTagged.data?.kind
+          const cId = cTagged.data?.id
+          if (!cId) return
+
+          const matrix = child.calcTransformMatrix()
+          const decomposed = util.qrDecompose(matrix)
+          const rawW = child.width ?? 0
+          const rawH = child.height ?? 0
+          const topLeft = util.transformPoint(new Point(-rawW / 2, -rawH / 2), matrix)
+          const cScaleX = Math.abs(decomposed.scaleX || 1)
+          const cScaleY = Math.abs(decomposed.scaleY || 1)
+
+          if (cKind === 'text' && child instanceof Textbox) {
+            const baseFontSize = Number(child.fontSize ?? 32)
+            const scaledFontSize =
+              Math.abs(cScaleY - 1) > 0.01
+                ? Math.max(6, Math.round(baseFontSize * cScaleY))
+                : baseFontSize
+            const displayWidth = Math.max(8, rawW * cScaleX)
+
+            textUpdates.push({
+              id: cId,
+              updates: {
+                x: (topLeft.x - imgLeft) / safeScale,
+                y: (topLeft.y - imgTop) / safeScale,
+                width: displayWidth / safeScale,
+                rotation: decomposed.angle ?? 0,
+                fontSize: Math.max(6, Math.round(scaledFontSize / safeScale)),
+              },
+            })
+          } else if (cKind === 'textGraphic') {
+            graphicUpdates.push({
+              id: cId,
+              updates: {
+                x: (topLeft.x - imgLeft) / safeScale,
+                y: (topLeft.y - imgTop) / safeScale,
+                width: Math.max(8, (rawW * cScaleX) / safeScale),
+                height: Math.max(8, (rawH * cScaleY) / safeScale),
+                rotation: decomposed.angle ?? 0,
+              },
+            })
+          }
+        })
+
+        updateTextGroup(textUpdates, graphicUpdates, true)
+      } else if (kind === 'text' && id && tagged instanceof Textbox) {
         const scaleX = tagged.scaleX ?? 1
         const scaleY = tagged.scaleY ?? 1
         const baseFontSize = Number(tagged.fontSize ?? 32)
         const scaledFontSize =
-          Math.abs(scaleY - 1) > 0.01 ? Math.max(8, Math.round(baseFontSize * scaleY)) : baseFontSize
-        const displayWidth = Math.max(40, (tagged.width ?? 160) * scaleX)
+          Math.abs(scaleY - 1) > 0.01 ? Math.max(6, Math.round(baseFontSize * scaleY)) : baseFontSize
+        const displayWidth = Math.max(8, (tagged.width ?? 160) * scaleX)
         tagged.set({ scaleX: 1, scaleY: 1, fontSize: scaledFontSize, width: displayWidth })
-        const naturalFontSize = Math.max(8, Math.round(scaledFontSize / safeScale))
+        const naturalFontSize = Math.max(6, Math.round(scaledFontSize / safeScale))
 
         updateText(
           id,
@@ -440,8 +513,8 @@ export function CanvasStage({
           {
             x: ((tagged.left ?? 0) - imgLeft) / safeScale,
             y: ((tagged.top ?? 0) - imgTop) / safeScale,
-            width: Math.max(20, tagged.getScaledWidth() / safeScale),
-            height: Math.max(20, tagged.getScaledHeight() / safeScale),
+            width: Math.max(8, tagged.getScaledWidth() / safeScale),
+            height: Math.max(8, tagged.getScaledHeight() / safeScale),
             rotation: tagged.angle ?? 0,
           },
           true,
@@ -470,6 +543,19 @@ export function CanvasStage({
     canvas.on('object:scaling', (e) => clampCropScaling(e.target))
     canvas.on('object:modified', (e) => handleObjectModified(e.target))
     canvas.on('text:editing:exited', (e) => handleObjectModified(e.target))
+    canvas.on('mouse:dblclick', (e) => {
+      if (applyingRef.current) return
+      const target = e.target as TaggedObject | undefined
+      if (target?.data?.kind !== 'textGroup') return
+      const subTargets = (e.subTargets ?? []) as TaggedObject[]
+      const hitText = [...subTargets]
+        .reverse()
+        .find((obj) => obj.data?.kind === 'text' && obj.data?.id)
+      if (hitText?.data?.id) {
+        pendingInlineEditIdRef.current = hitText.data.id
+        setSelectedId(hitText.data.id)
+      }
+    })
 
     return () => {
       canvas.dispose()
@@ -518,6 +604,10 @@ export function CanvasStage({
         if (!baseImg) {
           baseImg = await FabricImage.fromURL(item.src)
           if (cancelled) return
+          if (cachedGraphicImgsRef.current.size > 60) {
+            const oldestKey = cachedGraphicImgsRef.current.keys().next().value
+            if (oldestKey) cachedGraphicImgsRef.current.delete(oldestKey)
+          }
           cachedGraphicImgsRef.current.set(item.src, baseImg)
         }
         const node = await baseImg.clone()
@@ -578,7 +668,26 @@ export function CanvasStage({
         }
       })
 
-      graphicClones.forEach(({ item, node }) => {
+      const canInteract = !isCropping && !isMosaicMode
+      const ungroupedSet = new Set(ungroupedGroupIds)
+      const activeGroupIds = new Set<string>()
+      const groupMembersCount = new Map<string, number>()
+
+      texts.forEach((t) => {
+        if (t.groupId) groupMembersCount.set(t.groupId, (groupMembersCount.get(t.groupId) ?? 0) + 1)
+      })
+      textGraphics.forEach((g) => {
+        if (g.groupId) groupMembersCount.set(g.groupId, (groupMembersCount.get(g.groupId) ?? 0) + 1)
+      })
+
+      groupMembersCount.forEach((count, gid) => {
+        if (count < 2 || ungroupedSet.has(gid)) return
+        if (expandedGroupId !== gid) {
+          activeGroupIds.add(gid)
+        }
+      })
+
+      const configureGraphicNode = (item: TextGraphicObject, node: FabricImage, grouped: boolean) => {
         const srcW = node.width || item.width || 320
         const srcH = node.height || item.height || 220
         node.set({
@@ -599,8 +708,9 @@ export function CanvasStage({
             : undefined,
           originX: 'left',
           originY: 'top',
-          selectable: !isCropping && !isMosaicMode,
-          evented: !isCropping && !isMosaicMode,
+          selectable: !grouped && canInteract,
+          evented: grouped ? true : canInteract,
+          perPixelTargetFind: !grouped,
           objectCaching: false,
           cornerStyle: 'circle',
           cornerSize: 9,
@@ -612,28 +722,36 @@ export function CanvasStage({
           padding: 4,
           controls: createFotorObjectControls(),
         })
-        ;(node as TaggedObject).data = { kind: 'textGraphic', id: item.id }
-        canvas.add(node)
-        if (!isCropping && !isMosaicMode && item.id === selectedIdRef.current) {
-          canvas.setActiveObject(node)
+        if (!item.baseSvgMarkup && item.tintColor) {
+          node.filters = [
+            new filters.BlendColor({
+              color: item.tintColor,
+              mode: 'tint',
+              alpha: 0.85,
+            }),
+          ]
+          node.applyFilters()
         }
-      })
+        ;(node as TaggedObject).data = { kind: 'textGraphic', id: item.id }
+      }
 
-      const createdTextNodes: Array<{ item: TextObject; node: Textbox }> = []
-
-      texts.forEach((item) => {
+      const configureTextNode = (item: TextObject, grouped: boolean) => {
         const textNode = new Textbox(item.text, {
           left: layout.left + item.x * layout.scale,
           top: layout.top + item.y * layout.scale,
-          width: Math.max(60, item.width * layout.scale),
+          width: Math.max(8, item.width * layout.scale),
           angle: item.rotation,
-          fontSize: Math.max(8, item.fontSize * layout.scale),
+          fontSize: Math.max(6, item.fontSize * layout.scale),
           fontFamily: item.fontFamily,
           fontWeight: item.fontWeight,
           fontStyle: item.fontStyle,
           underline: item.underline,
           textAlign: item.textAlign,
           fill: item.fill,
+          stroke: item.stroke,
+          strokeWidth: item.stroke ? (item.strokeWidth ?? 1) * layout.scale : 0,
+          paintFirst: item.paintFirst ?? 'fill',
+          charSpacing: item.charSpacing ?? 0,
           opacity: (item.opacity ?? 100) / 100,
           shadow: item.shadow?.enabled
             ? new Shadow({
@@ -646,9 +764,9 @@ export function CanvasStage({
             : undefined,
           originX: 'left',
           originY: 'top',
-          editable: !isCropping && !isMosaicMode,
-          selectable: !isCropping && !isMosaicMode,
-          evented: !isCropping && !isMosaicMode,
+          editable: !grouped && canInteract,
+          selectable: !grouped && canInteract,
+          evented: grouped ? true : canInteract,
           objectCaching: false,
           cornerStyle: 'circle',
           cornerSize: 9,
@@ -661,11 +779,78 @@ export function CanvasStage({
           controls: createFotorTextboxControls(),
         }) as Textbox & TaggedObject
         textNode.data = { kind: 'text', id: item.id }
+        return textNode
+      }
+
+      const createdTextNodes: Array<{ item: TextObject; node: Textbox }> = []
+      const createdGroups: Group[] = []
+      let inlineEditTarget: Textbox | null = null
+
+      // Render ungrouped graphics first
+      graphicClones.forEach(({ item, node }) => {
+        if (item.groupId && activeGroupIds.has(item.groupId)) return
+        configureGraphicNode(item, node, false)
+        canvas.add(node)
+        if (canInteract && item.id === selectedIdRef.current) {
+          canvas.setActiveObject(node)
+        }
+      })
+
+      // Render ungrouped texts
+      texts.forEach((item) => {
+        if (item.groupId && activeGroupIds.has(item.groupId)) return
+        const textNode = configureTextNode(item, false)
         canvas.add(textNode)
         createdTextNodes.push({ item, node: textNode })
 
-        if (!isCropping && !isMosaicMode && item.id === selectedIdRef.current) {
+        if (canInteract && item.id === selectedIdRef.current) {
           canvas.setActiveObject(textNode)
+          if (pendingInlineEditIdRef.current === item.id) {
+            inlineEditTarget = textNode
+            pendingInlineEditIdRef.current = null
+          }
+        }
+      })
+
+      // Render active template groups (graphic below texts inside each group)
+      activeGroupIds.forEach((gid) => {
+        const members: FabricObject[] = []
+        graphicClones.forEach(({ item, node }) => {
+          if (item.groupId !== gid) return
+          configureGraphicNode(item, node, true)
+          members.push(node)
+        })
+        texts.forEach((item) => {
+          if (item.groupId !== gid) return
+          const textNode = configureTextNode(item, true)
+          members.push(textNode)
+          createdTextNodes.push({ item, node: textNode })
+        })
+        if (members.length === 0) return
+
+        const groupNode = new Group(members, {
+          subTargetCheck: true,
+          interactive: false,
+          originX: 'left',
+          originY: 'top',
+          selectable: canInteract,
+          evented: canInteract,
+          objectCaching: false,
+          cornerStyle: 'circle',
+          cornerSize: 9,
+          cornerColor: '#ffffff',
+          cornerStrokeColor: '#0d9488',
+          borderColor: '#0d9488',
+          borderScaleFactor: 1.5,
+          transparentCorners: false,
+          padding: 4,
+        }) as Group & TaggedObject
+        groupNode.controls = createFotorGroupControls()
+        groupNode.data = { kind: 'textGroup', id: gid }
+        canvas.add(groupNode)
+        createdGroups.push(groupNode)
+        if (canInteract && gid === selectedIdRef.current) {
+          canvas.setActiveObject(groupNode)
         }
       })
 
@@ -775,6 +960,13 @@ export function CanvasStage({
       canvas.requestRenderAll()
       applyingRef.current = false
 
+      if (inlineEditTarget) {
+        const targetToEdit = inlineEditTarget as Textbox
+        targetToEdit.enterEditing()
+        targetToEdit.selectAll()
+        canvas.requestRenderAll()
+      }
+
       if (createdTextNodes.length > 0) {
         const loadedAny = await Promise.all(
           createdTextNodes.map(({ item }) =>
@@ -786,6 +978,10 @@ export function CanvasStage({
           createdTextNodes.forEach(({ node }) => {
             node.initDimensions()
             node.setCoords()
+          })
+          createdGroups.forEach((group) => {
+            group.triggerLayout()
+            group.setCoords()
           })
           canvas.requestRenderAll()
         }
@@ -804,6 +1000,8 @@ export function CanvasStage({
     texts,
     textGraphics,
     shapes,
+    ungroupedGroupIds,
+    expandedGroupId,
     viewportSize,
     zoom,
     isCropping,
@@ -1078,6 +1276,7 @@ export function CanvasStage({
   const handleDrop = (e: DragEvent<HTMLDivElement>) => {
     e.preventDefault()
     setIsDraggingFile(false)
+    if (activeTab === 'collage' && collage) return
     const file = e.dataTransfer.files?.[0]
     if (file) onDropFile(file)
   }
@@ -1088,8 +1287,8 @@ export function CanvasStage({
       !isCropping &&
       !isMosaicMode &&
       (activeTab === 'text' ||
-        texts.some((t) => t.id === selectedId) ||
-        textGraphics.some((g) => g.id === selectedId)),
+        texts.some((t) => t.id === selectedId || t.groupId === selectedId) ||
+        textGraphics.some((g) => g.id === selectedId || g.groupId === selectedId)),
   )
   const displayZoomPct =
     zoom === 'fit'
@@ -1138,6 +1337,13 @@ export function CanvasStage({
         <div className="relative">
           <canvas ref={canvasElRef} className="block" />
         </div>
+
+        {image && activeTab === 'collage' && collage && !isCropping && !isMosaicMode && imageBox.width > 0 && (
+          <CollageCanvasOverlay
+            imageBox={imageBox}
+            scale={imageBox.width / Math.max(1, image.width)}
+          />
+        )}
 
         {image && isCropping && (
           <svg

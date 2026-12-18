@@ -1,4 +1,4 @@
-import { cache, FabricImage, Shadow, StaticCanvas, Textbox } from 'fabric'
+import { cache, FabricImage, filters, Shadow, StaticCanvas, Textbox } from 'fabric'
 import { ensureFontLoaded } from '@/lib/fontLoader'
 import { createFabricShape } from '@/lib/shapes'
 import { hasPendingAdjustments, renderProcessedDataUrl } from '@/lib/imageProcessing/adjustments'
@@ -211,6 +211,16 @@ export async function exportComposition(params: {
       originX: 'left',
       originY: 'top',
     })
+    if (!item.baseSvgMarkup && item.tintColor) {
+      graphicNode.filters = [
+        new filters.BlendColor({
+          color: item.tintColor,
+          mode: 'tint',
+          alpha: 0.85,
+        }),
+      ]
+      graphicNode.applyFilters()
+    }
     staticCanvas.add(graphicNode)
   }
 
@@ -227,15 +237,19 @@ export async function exportComposition(params: {
     const textNode = new Textbox(item.text, {
       left: item.x,
       top: item.y,
-      width: item.width,
+      width: Math.max(8, item.width),
       angle: item.rotation,
-      fontSize: item.fontSize,
+      fontSize: Math.max(6, item.fontSize),
       fontFamily: item.fontFamily,
       fontWeight: item.fontWeight,
       fontStyle: item.fontStyle,
       underline: item.underline,
       textAlign: item.textAlign,
       fill: item.fill,
+      stroke: item.stroke,
+      strokeWidth: item.stroke ? (item.strokeWidth ?? 1) : 0,
+      paintFirst: item.paintFirst ?? 'fill',
+      charSpacing: item.charSpacing ?? 0,
       opacity: (item.opacity ?? 100) / 100,
       shadow: item.shadow?.enabled
         ? new Shadow({

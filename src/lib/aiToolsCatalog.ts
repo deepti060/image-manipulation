@@ -153,4 +153,6 @@ export const EDITOR_TOOL_LINKS: Array<{
   { id: 'frames', title: 'Frames & Borders', description: 'Polaroid, film & modern frames' },
   { id: 'text', title: 'Text Studio', description: 'Typography, shadows & alignment' },
   { id: 'shapes', title: 'Shapes & Stickers', description: '30+ customizable vector shapes' },
+  { id: 'collage', title: 'Photo Collage', description: '30+ SVG layout grids & multi-photo frames' },
+  { id: 'templates', title: 'Collage Templates', description: 'Curated multi-photo designs with editable text' },
 ]

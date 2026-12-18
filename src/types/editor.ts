@@ -113,8 +113,16 @@ export type TextShadowConfig = {
   offsetY: number
 }
 
+export type GraphicColorSlot = {
+  original: string
+  current: string
+  label: string
+}
+
 export type TextObject = {
   id: string
+  groupId?: string
+  groupLabel?: string
   x: number
   y: number
   width: number
@@ -127,6 +135,10 @@ export type TextObject = {
   underline: boolean
   textAlign: TextAlign
   fill: string
+  stroke?: string
+  strokeWidth?: number
+  paintFirst?: 'fill' | 'stroke'
+  charSpacing?: number
   opacity: number // 0 to 100
   shadow: TextShadowConfig
 }
@@ -135,6 +147,11 @@ export type TextGraphicObject = {
   id: string
   src: string
   label: string
+  groupId?: string
+  groupLabel?: string
+  baseSvgMarkup?: string
+  colorSlots?: GraphicColorSlot[]
+  tintColor?: string
   x: number
   y: number
   width: number
@@ -211,17 +228,50 @@ export type FrameSettings = {
   transparentBorder: boolean
 }
 
+export type CollageCellPhoto = {
+  src: string
+  naturalWidth: number
+  naturalHeight: number
+  scale: number
+  offsetX: number
+  offsetY: number
+  rotation: number
+}
+
+export type CollageState = {
+  templateId: string
+  activeStaticTemplateId?: string
+  aspectRatio: number
+  width: number
+  height: number
+  spacing: number
+  margins: number
+  cornerRadius: number
+  borderColor: string
+  photos: Record<number, CollageCellPhoto>
+}
+
 export type EditorSnapshot = {
   image: ImageState | null
+  collage?: CollageState | null
   texts: TextObject[]
   textGraphics: TextGraphicObject[]
   shapes: ShapeObject[]
+  ungroupedGroupIds?: string[]
   adjustments: ImageAdjustments
   filter: FilterSettings
   frame: FrameSettings
 }
 
-export type EditorTab = 'crop' | 'adjust' | 'filters' | 'frames' | 'text' | 'shapes'
+export type EditorTab =
+  | 'crop'
+  | 'adjust'
+  | 'filters'
+  | 'frames'
+  | 'text'
+  | 'shapes'
+  | 'collage'
+  | 'templates'
 
 export type CropTargetSize = {
   id: string
