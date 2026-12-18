@@ -1,6 +1,7 @@
 import type { TextTemplateItem } from '@/lib/textTemplates'
 import {
   DEFAULT_TEXT_SHADOW,
+  type GraphicColorSlot,
   type TextAlign,
   type TextDraftSettings,
   type TextGraphicObject,
@@ -95,10 +96,257 @@ function resolveFillColor(svgRoot: Element, rawFill: string | null): string {
   if (urlMatch) {
     const grad = svgRoot.querySelector(`#${CSS.escape(urlMatch[1])}`)
     const stopColor = grad?.querySelector('stop')?.getAttribute('stop-color')
-    if (stopColor) return stopColor
+    if (stopColor) return normalizeHexColor(stopColor) ?? '#1e293b'
     return '#1e293b'
   }
-  return rawFill
+  return normalizeHexColor(rawFill) ?? rawFill
+}
+
+const NAMED_COLORS: Record<string, string> = {
+  black: '#000000',
+  white: '#ffffff',
+  red: '#ff0000',
+  green: '#008000',
+  blue: '#0000ff',
+  yellow: '#ffff00',
+  orange: '#ffa500',
+  pink: '#ffc0cb',
+  purple: '#800080',
+  gray: '#808080',
+  grey: '#808080',
+}
+
+export function normalizeHexColor(raw: string | null | undefined): string | null {
+  if (!raw) return null
+  const val = raw.trim().toLowerCase()
+  if (!val || val === 'none' || val === 'transparent' || val === 'currentcolor' || val.startsWith('url(')) {
+    return null
+  }
+  if (/^#[0-9a-f]{6}$/.test(val)) return val
+  if (/^#[0-9a-f]{3}$/.test(val)) {
+    return `#${val[1]}${val[1]}${val[2]}${val[2]}${val[3]}${val[3]}`
+  }
+  if (/^#[0-9a-f]{8}$/.test(val)) return val.slice(0, 7)
+  if (NAMED_COLORS[val]) return NAMED_COLORS[val]
+  const rgbMatch = val.match(/^rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/)
+  if (rgbMatch) {
+    const toHex = (n: string) => Math.max(0, Math.min(255, Number(n))).toString(16).padStart(2, '0')
+    return `#${toHex(rgbMatch[1])}${toHex(rgbMatch[2])}${toHex(rgbMatch[3])}`
+  }
+  return null
+}
+
+function parseStyleProp(style: string | null, prop: string): string | null {
+  if (!style) return null
+  const match = style.match(new RegExp(`(?:^|;)\\s*${prop}\\s*:\\s*([^;]+)`, 'i'))
+  return match ? match[1].trim() : null
+}
+
+function setStyleProp(style: string, prop: string, value: string): string {
+  const regex = new RegExp(`(^|;)\\s*${prop}\\s*:[^;]*`, 'gi')
+  if (regex.test(style)) {
+    return style.replace(regex, `$1 ${prop}: ${value}`).trim()
+  }
+  return style
+}
+
+export function recolorSvgMarkup(baseSvgMarkup: string, colorSlots: GraphicColorSlot[]): string {
+  const doc = new DOMParser().parseFromString(baseSvgMarkup, 'image/svg+xml')
+  const svgRoot = doc.documentElement
+  const colorMap = new Map<string, string>()
+  colorSlots.forEach((slot) => {
+    colorMap.set(slot.original.toLowerCase(), slot.current)
+  })
+
+  const replaceIfMapped = (raw: string | null): string | null => {
+    const norm = normalizeHexColor(raw)
+    if (!norm) return null
+    return colorMap.get(norm) ?? null
+  }
+
+  svgRoot.querySelectorAll('*').forEach((el) => {
+    if (el.closest('filter')) return
+    for (const attr of ['fill', 'stroke', 'stop-color'] as const) {
+      const next = replaceIfMapped(el.getAttribute(attr))
+      if (next) el.setAttribute(attr, next)
+    }
+    const style = el.getAttribute('style')
+    if (style) {
+      let updatedStyle = style
+      for (const prop of ['fill', 'stroke', 'stop-color']) {
+        const next = replaceIfMapped(parseStyleProp(updatedStyle, prop))
+        if (next) updatedStyle = setStyleProp(updatedStyle, prop, next)
+      }
+      if (updatedStyle !== style) el.setAttribute('style', updatedStyle)
+    }
+  })
+
+  const serialized = new XMLSerializer().serializeToString(svgRoot)
+  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(serialized)}`
+}
+
+const SHAPE_SELECTOR = 'path, rect, circle, ellipse, polygon, polyline, line'
+
+function measureTightGraphicBox(
+  decorClone: Element,
+  fallbackW: number,
+  fallbackH: number,
+): { x: number; y: number; width: number; height: number } {
+  if (typeof document === 'undefined') {
+    return { x: 0, y: 0, width: fallbackW, height: fallbackH }
+  }
+  const wrapper = document.createElement('div')
+  wrapper.style.cssText =
+    'position:fixed;left:-99999px;top:-99999px;width:0;height:0;overflow:hidden;visibility:hidden;pointer-events:none;'
+  const cloned = decorClone.cloneNode(true) as SVGSVGElement
+  cloned.setAttribute('viewBox', `0 0 ${fallbackW} ${fallbackH}`)
+  cloned.setAttribute('width', String(fallbackW))
+  cloned.setAttribute('height', String(fallbackH))
+  wrapper.appendChild(cloned)
+  document.body.appendChild(wrapper)
+
+  try {
+    const bbox = cloned.getBBox()
+    if (bbox && bbox.width > 0.5 && bbox.height > 0.5) {
+      const pad = 10
+      return {
+        x: bbox.x - pad,
+        y: bbox.y - pad,
+        width: bbox.width + pad * 2,
+        height: bbox.height + pad * 2,
+      }
+    }
+  } catch {
+    // Fallback to template dimensions if getBBox fails
+  } finally {
+    wrapper.remove()
+  }
+  return { x: 0, y: 0, width: fallbackW, height: fallbackH }
+}
+
+function prepareDecorGraphic(
+  decorClone: Element,
+  templateWidth: number,
+  templateHeight: number,
+): {
+  baseSvgMarkup: string
+  src: string
+  colorSlots: GraphicColorSlot[]
+  box: { x: number; y: number; width: number; height: number }
+} {
+  const shapes = Array.from(decorClone.querySelectorAll(SHAPE_SELECTOR)).filter(
+    (el) => !el.closest('defs'),
+  )
+
+  const fillColors = new Set<string>()
+  const strokeColors = new Set<string>()
+  const orderedColors: Array<{ hex: string; role: 'fill' | 'stroke' }> = []
+
+  const addColor = (hex: string | null, role: 'fill' | 'stroke') => {
+    if (!hex) return
+    if (role === 'fill') fillColors.add(hex)
+    else strokeColors.add(hex)
+    if (!orderedColors.some((c) => c.hex === hex)) {
+      orderedColors.push({ hex, role })
+    }
+  }
+
+  const collectGradientOrColor = (raw: string | null, role: 'fill' | 'stroke') => {
+    if (!raw || raw === 'none') return
+    const urlMatch = raw.match(/^url\(#([^)]+)\)$/)
+    if (urlMatch) {
+      const grad = decorClone.querySelector(`#${CSS.escape(urlMatch[1])}`)
+      grad?.querySelectorAll('stop').forEach((stop) => {
+        const stopColor =
+          stop.getAttribute('stop-color') ?? parseStyleProp(stop.getAttribute('style'), 'stop-color')
+        addColor(normalizeHexColor(stopColor), role)
+      })
+      return
+    }
+    addColor(normalizeHexColor(raw), role)
+  }
+
+  // Materialize inherited fill & stroke directly onto visible shapes so <g> text colors don't leak
+  shapes.forEach((shape) => {
+    const ownFill = shape.getAttribute('fill') ?? parseStyleProp(shape.getAttribute('style'), 'fill')
+    const ownStroke =
+      shape.getAttribute('stroke') ?? parseStyleProp(shape.getAttribute('style'), 'stroke')
+    const effectiveFill = ownFill ?? getInheritedAttr(shape, 'fill')
+    const effectiveStroke = ownStroke ?? getInheritedAttr(shape, 'stroke')
+
+    if (!ownFill && effectiveFill) {
+      shape.setAttribute('fill', effectiveFill)
+    }
+    if (!ownStroke && effectiveStroke) {
+      shape.setAttribute('stroke', effectiveStroke)
+    }
+
+    collectGradientOrColor(effectiveFill, 'fill')
+    collectGradientOrColor(effectiveStroke, 'stroke')
+  })
+
+  // Clean inherited presentation attributes off <g> wrappers inside decorClone
+  decorClone.querySelectorAll('g').forEach((g) => {
+    g.removeAttribute('fill')
+    g.removeAttribute('stroke')
+    g.removeAttribute('font-family')
+    g.removeAttribute('font-size')
+    g.removeAttribute('font-weight')
+    g.removeAttribute('letter-spacing')
+  })
+
+  const box = measureTightGraphicBox(decorClone, templateWidth, templateHeight)
+  decorClone.setAttribute('viewBox', `${box.x} ${box.y} ${box.width} ${box.height}`)
+  decorClone.setAttribute('width', String(box.width))
+  decorClone.setAttribute('height', String(box.height))
+
+  const colorSlots: GraphicColorSlot[] = orderedColors.map(({ hex }, index) => {
+    let label = `Color ${index + 1}`
+    if (orderedColors.length === 1) {
+      label = 'Color'
+    } else if (orderedColors.length === 2) {
+      const onlyFill = fillColors.has(hex) && !strokeColors.has(hex)
+      const onlyStroke = strokeColors.has(hex) && !fillColors.has(hex)
+      if (onlyFill) label = 'Fill'
+      else if (onlyStroke) label = 'Border'
+    }
+    return {
+      original: hex,
+      current: hex,
+      label,
+    }
+  })
+
+  const serialized = new XMLSerializer().serializeToString(decorClone)
+  const src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(serialized)}`
+  return { baseSvgMarkup: serialized, src, colorSlots, box }
+}
+
+let measureCtx: CanvasRenderingContext2D | null = null
+
+function measureTextLineWidth(params: {
+  text: string
+  fontSize: number
+  fontFamily: string
+  fontWeight: 'normal' | 'bold'
+  fontStyle: 'normal' | 'italic'
+  letterSpacingPx: number
+}): number {
+  const { text, fontSize, fontFamily, fontWeight, fontStyle, letterSpacingPx } = params
+  const extraSpacing = Math.max(0, (text.length - 1) * letterSpacingPx)
+  if (typeof document !== 'undefined') {
+    if (!measureCtx) {
+      measureCtx = document.createElement('canvas').getContext('2d')
+    }
+    if (measureCtx) {
+      measureCtx.font = `${fontStyle} ${fontWeight} ${fontSize}px ${fontFamily}`
+      const measured = measureCtx.measureText(text).width
+      if (measured > 0) {
+        return measured + extraSpacing + Math.max(8, fontSize * 0.45)
+      }
+    }
+  }
+  return text.length * fontSize * 0.72 + extraSpacing + Math.max(8, fontSize * 0.7)
 }
 
 function resolveFilterShadow(
@@ -222,18 +470,22 @@ export async function parseSvgTemplateForCanvas(params: {
   ).some((el) => !el.closest('defs'))
 
   const baseId = `tpl-${Date.now()}`
+  const groupId = baseId
 
   if (hasVisibleDecor) {
-    const serialized = new XMLSerializer().serializeToString(decorClone)
-    const dataUrl = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(serialized)}`
+    const prepared = prepareDecorGraphic(decorClone, template.width, template.height)
     graphic = {
       id: `${baseId}-bg`,
-      src: dataUrl,
+      src: prepared.src,
       label: `${template.label} (Art)`,
-      x: originX,
-      y: originY,
-      width,
-      height,
+      groupId,
+      groupLabel: template.label,
+      baseSvgMarkup: prepared.baseSvgMarkup,
+      colorSlots: prepared.colorSlots,
+      x: originX + prepared.box.x * scale,
+      y: originY + prepared.box.y * scale,
+      width: Math.max(12, prepared.box.width * scale),
+      height: Math.max(12, prepared.box.height * scale),
       rotation: 0,
       opacity: textDraft.opacity,
       shadow: { ...textDraft.shadow },
@@ -257,7 +509,7 @@ export async function parseSvgTemplateForCanvas(params: {
     const anchor = applyMatrix(matrix, rawX, rawY)
 
     const svgFontSize = Number(getInheritedAttr(el, 'font-size') ?? 16)
-    const fontSize = Math.max(8, Math.round(svgFontSize * matrixScale * scale))
+    const fontSize = Math.max(6, Math.round(svgFontSize * matrixScale * scale))
     const fontFamily = normalizeFontFamily(
       getInheritedAttr(el, 'font-family'),
       textDraft.fontFamily,
@@ -283,6 +535,17 @@ export async function parseSvgTemplateForCanvas(params: {
       rawAnchor === 'middle' ? 'center' : rawAnchor === 'end' ? 'right' : 'left'
 
     const fill = resolveFillColor(svgRoot, getInheritedAttr(el, 'fill'))
+    const rawStroke = getInheritedAttr(el, 'stroke')
+    const strokeHex = normalizeHexColor(rawStroke)
+    const rawStrokeWidth = Number(getInheritedAttr(el, 'stroke-width') ?? 0)
+    const strokeWidth =
+      strokeHex && !Number.isNaN(rawStrokeWidth) && rawStrokeWidth > 0
+        ? Math.max(0.5, Number((rawStrokeWidth * matrixScale * scale).toFixed(2)))
+        : undefined
+    const paintOrder = (getInheritedAttr(el, 'paint-order') ?? '').toLowerCase()
+    const paintFirst: 'fill' | 'stroke' | undefined =
+      strokeHex && strokeWidth ? (paintOrder.includes('stroke') ? 'stroke' : 'fill') : undefined
+
     const rawOpacity = Number(getInheritedAttr(el, 'opacity') ?? 1)
     const opacity = Number.isNaN(rawOpacity)
       ? 100
@@ -296,10 +559,22 @@ export async function parseSvgTemplateForCanvas(params: {
     )
 
     const letterSpacing = Number(getInheritedAttr(el, 'letter-spacing') ?? 0)
-    const charFactor = 0.68 + Math.min(0.35, Math.max(0, letterSpacing / Math.max(8, svgFontSize)))
+    const validLetterSpacing = Number.isNaN(letterSpacing) ? 0 : letterSpacing
+    const charSpacing =
+      validLetterSpacing !== 0
+        ? Math.round((validLetterSpacing / Math.max(1, svgFontSize)) * 1000)
+        : undefined
+
     const estWidth = Math.max(
-      fontSize * 2.2,
-      Math.min(width * 0.96, rawContent.length * fontSize * charFactor + fontSize * 0.9),
+      fontSize * 0.9,
+      measureTextLineWidth({
+        text: rawContent,
+        fontSize,
+        fontFamily,
+        fontWeight,
+        fontStyle,
+        letterSpacingPx: validLetterSpacing * matrixScale * scale,
+      }),
     )
 
     const localDx = textAlign === 'center' ? -estWidth / 2 : textAlign === 'right' ? -estWidth : 0
@@ -313,6 +588,8 @@ export async function parseSvgTemplateForCanvas(params: {
 
     parsedTexts.push({
       id: `${baseId}-t${index}`,
+      groupId,
+      groupLabel: template.label,
       x: boxX,
       y: boxY,
       width: estWidth,
@@ -325,6 +602,8 @@ export async function parseSvgTemplateForCanvas(params: {
       underline,
       textAlign,
       fill,
+      ...(strokeHex && strokeWidth ? { stroke: strokeHex, strokeWidth, paintFirst } : {}),
+      ...(charSpacing !== undefined ? { charSpacing } : {}),
       opacity,
       shadow,
     })

@@ -38,7 +38,9 @@ export function ImageEditor() {
       tab === 'filters' ||
       tab === 'frames' ||
       tab === 'text' ||
-      tab === 'shapes'
+      tab === 'shapes' ||
+      tab === 'collage' ||
+      tab === 'templates'
     ) {
       setActiveTab(tab)
     }

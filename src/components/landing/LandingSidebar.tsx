@@ -14,6 +14,7 @@ import {
   ImagePlus,
   Layers,
   LayoutGrid,
+  LayoutTemplate,
   Palette,
   ScanFace,
   Scissors,
@@ -81,6 +82,10 @@ function getEditorTabIcon(tab: EditorTab) {
       return Type
     case 'shapes':
       return Shapes
+    case 'collage':
+      return LayoutGrid
+    case 'templates':
+      return LayoutTemplate
   }
 }
 

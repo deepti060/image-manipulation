@@ -145,3 +145,14 @@ export function createFotorObjectControls() {
     ...createBottomActionControls(),
   }
 }
+
+export function createFotorGroupControls() {
+  const defaults = controlsUtils.createObjectDefaultControls()
+  return {
+    tl: defaults.tl,
+    tr: defaults.tr,
+    bl: defaults.bl,
+    br: defaults.br,
+    ...createBottomActionControls(),
+  }
+}

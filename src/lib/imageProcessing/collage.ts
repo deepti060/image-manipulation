@@ -1,0 +1,463 @@
+import {
+  findCollageTemplate,
+  roundedRectSvgPath,
+  type CollageCellSpec,
+} from '@/lib/collageLayouts'
+import {
+  findStaticCollageTemplate,
+  type StaticTemplateDecoration,
+} from '@/lib/collageTemplates'
+import { loadHtmlImage } from '@/lib/imageProcessing/transforms'
+import type { CollageCellPhoto, CollageState, ImageState } from '@/types/editor'
+
+const collageImgCache = new Map<string, HTMLImageElement>()
+
+async function getCachedCollageImg(src: string): Promise<HTMLImageElement> {
+  const cached = collageImgCache.get(src)
+  if (cached && cached.complete && cached.naturalWidth > 0) return cached
+  const loaded = await loadHtmlImage(src)
+  if (collageImgCache.size > 40) {
+    const oldest = collageImgCache.keys().next().value
+    if (oldest) collageImgCache.delete(oldest)
+  }
+  collageImgCache.set(src, loaded)
+  return loaded
+}
+
+export type ResolvedCellGeometry = {
+  /** Path string in normalized 0..100 canvas coordinates (for SVG overlay) */
+  overlayPathD: string
+  /** Bounding box in normalized 0..100 canvas coordinates */
+  overlayBBox: { x: number; y: number; width: number; height: number }
+  /** Bounding box in actual canvas pixel coordinates */
+  pixelBBox: { x: number; y: number; width: number; height: number }
+  /** Path2D in actual canvas pixel coordinates */
+  pixelPath2D: Path2D
+  /** Whether this cell is a clean grid rect (no extra stroke needed when gap already inset) */
+  isInsetRect: boolean
+}
+
+function computeContentBox(cells: CollageCellSpec[]): {
+  minX: number
+  minY: number
+  width: number
+  height: number
+} {
+  let minX = Infinity
+  let minY = Infinity
+  let maxX = -Infinity
+  let maxY = -Infinity
+  cells.forEach((c) => {
+    minX = Math.min(minX, c.bbox.x)
+    minY = Math.min(minY, c.bbox.y)
+    maxX = Math.max(maxX, c.bbox.x + c.bbox.width)
+    maxY = Math.max(maxY, c.bbox.y + c.bbox.height)
+  })
+  if (!Number.isFinite(minX)) return { minX: 0, minY: 0, width: 100, height: 100 }
+  return {
+    minX,
+    minY,
+    width: Math.max(1, maxX - minX),
+    height: Math.max(1, maxY - minY),
+  }
+}
+
+export function resolveTemplateDefinition(collage: CollageState): {
+  cells: CollageCellSpec[]
+  strokeMode: 'grid' | 'framed'
+  isStaticTemplate: boolean
+  staticTemplate: ReturnType<typeof findStaticCollageTemplate>
+} {
+  const staticTpl = collage.activeStaticTemplateId
+    ? findStaticCollageTemplate(collage.activeStaticTemplateId)
+    : null
+  if (staticTpl) {
+    return {
+      cells: staticTpl.cells,
+      strokeMode: 'framed',
+      isStaticTemplate: true,
+      staticTemplate: staticTpl,
+    }
+  }
+  const layoutTpl = findCollageTemplate(collage.templateId)
+  return {
+    cells: layoutTpl?.cells ?? [],
+    strokeMode: layoutTpl?.strokeMode ?? 'grid',
+    isStaticTemplate: false,
+    staticTemplate: null,
+  }
+}
+
+export function resolveCollageCellGeometry(
+  collage: CollageState,
+  cell: CollageCellSpec,
+  allCells: CollageCellSpec[],
+  strokeMode: 'grid' | 'framed',
+  isStaticTemplate: boolean,
+): ResolvedCellGeometry {
+  const { width, height } = collage
+  const minSide = Math.min(width, height)
+  const marginPx = isStaticTemplate ? 0 : (Math.max(0, collage.margins) / 1000) * minSide
+  const spacingPx = (Math.max(0, collage.spacing) / 1000) * minSide
+  const innerW = Math.max(20, width - marginPx * 2)
+  const innerH = Math.max(20, height - marginPx * 2)
+
+  const contentBox = isStaticTemplate
+    ? { minX: 0, minY: 0, width: 100, height: 100 }
+    : computeContentBox(allCells)
+
+  // Grid rectangle with exact margin + interior spacing inset + corner radius
+  if (cell.rect && strokeMode === 'grid') {
+    const { x, y, width: rw, height: rh } = cell.rect
+    let px1 = marginPx + ((x - contentBox.minX) / contentBox.width) * innerW
+    let py1 = marginPx + ((y - contentBox.minY) / contentBox.height) * innerH
+    let px2 = marginPx + ((x + rw - contentBox.minX) / contentBox.width) * innerW
+    let py2 = marginPx + ((y + rh - contentBox.minY) / contentBox.height) * innerH
+
+    const halfGap = spacingPx / 2
+    if (x > contentBox.minX + 0.25) px1 += halfGap
+    if (y > contentBox.minY + 0.25) py1 += halfGap
+    if (x + rw < contentBox.minX + contentBox.width - 0.25) px2 -= halfGap
+    if (y + rh < contentBox.minY + contentBox.height - 0.25) py2 -= halfGap
+
+    const cw = Math.max(4, px2 - px1)
+    const ch = Math.max(4, py2 - py1)
+    const radiusPx = Math.min(cw / 2, ch / 2, (Math.max(0, collage.cornerRadius) / 1000) * minSide * 1.4)
+
+    const pixelPathD = roundedRectSvgPath(px1, py1, cw, ch, radiusPx, radiusPx, radiusPx, radiusPx)
+    const ox = (px1 / width) * 100
+    const oy = (py1 / height) * 100
+    const ow = (cw / width) * 100
+    const oh = (ch / height) * 100
+    const orx = (radiusPx / width) * 100
+    const overlayPathD = roundedRectSvgPath(ox, oy, ow, oh, orx, orx, orx, orx)
+
+    return {
+      overlayPathD,
+      overlayBBox: { x: ox, y: oy, width: ow, height: oh },
+      pixelBBox: { x: px1, y: py1, width: cw, height: ch },
+      pixelPath2D: new Path2D(pixelPathD),
+      isInsetRect: true,
+    }
+  }
+
+  // Non-rect or framed/overlapping cell: map contentBox -> [marginPx .. width-marginPx]
+  const sx = innerW / contentBox.width
+  const sy = innerH / contentBox.height
+
+  const rawD =
+    cell.rect && collage.cornerRadius > 0
+      ? roundedRectSvgPath(
+          cell.rect.x,
+          cell.rect.y,
+          cell.rect.width,
+          cell.rect.height,
+          Math.max(cell.rect.tl ?? 0, collage.cornerRadius * 0.45),
+          Math.max(cell.rect.tr ?? 0, collage.cornerRadius * 0.45),
+          Math.max(cell.rect.br ?? 0, collage.cornerRadius * 0.45),
+          Math.max(cell.rect.bl ?? 0, collage.cornerRadius * 0.45),
+        )
+      : cell.d
+
+  const rawPath = new Path2D(rawD)
+  const pixelPath2D = new Path2D()
+  const pixelMatrix = new DOMMatrix()
+    .translate(marginPx, marginPx)
+    .scale(sx, sy)
+    .translate(-contentBox.minX, -contentBox.minY)
+  pixelPath2D.addPath(rawPath, pixelMatrix)
+
+  const px = marginPx + (cell.bbox.x - contentBox.minX) * sx
+  const py = marginPx + (cell.bbox.y - contentBox.minY) * sy
+  const pw = Math.max(4, cell.bbox.width * sx)
+  const ph = Math.max(4, cell.bbox.height * sy)
+
+  const ox = (px / width) * 100
+  const oy = (py / height) * 100
+  const ow = (pw / width) * 100
+  const oh = (ph / height) * 100
+
+  // Transform SVG path string coordinates for overlay (in 0..100 canvas coordinates)
+  const normScaleX = (sx / width) * 100
+  const normScaleY = (sy / height) * 100
+  const normOffX = (marginPx / width) * 100 - contentBox.minX * normScaleX
+  const normOffY = (marginPx / height) * 100 - contentBox.minY * normScaleY
+
+  const overlayPathD = transformSvgPathForOverlay(rawD, normScaleX, normScaleY, normOffX, normOffY)
+
+  return {
+    overlayPathD,
+    overlayBBox: { x: ox, y: oy, width: ow, height: oh },
+    pixelBBox: { x: px, y: py, width: pw, height: ph },
+    pixelPath2D,
+    isInsetRect: false,
+  }
+}
+
+function transformSvgPathForOverlay(
+  d: string,
+  sx: number,
+  sy: number,
+  ox: number,
+  oy: number,
+): string {
+  // Fast exact coordinate transform for M, L, Q, C, A, Z commands in 0..100 space
+  const tokens = d.match(/[a-zA-Z]|-?\d*\.?\d+/g)
+  if (!tokens) return d
+  const out: string[] = []
+  let i = 0
+  let cmd = ''
+  const num = () => Number(tokens[i++])
+  const tx = (v: number) => (v * sx + ox).toFixed(2)
+  const ty = (v: number) => (v * sy + oy).toFixed(2)
+
+  while (i < tokens.length) {
+    if (/^[a-zA-Z]$/.test(tokens[i])) {
+      cmd = tokens[i++]
+      out.push(cmd)
+      if (cmd === 'Z' || cmd === 'z') continue
+    }
+    if (cmd === 'M' || cmd === 'L') {
+      out.push(tx(num()), ty(num()))
+    } else if (cmd === 'Q') {
+      out.push(tx(num()), ty(num()), tx(num()), ty(num()))
+    } else if (cmd === 'C') {
+      out.push(tx(num()), ty(num()), tx(num()), ty(num()), tx(num()), ty(num()))
+    } else if (cmd === 'A') {
+      const rx = num() * sx
+      const ry = num() * sy
+      const rot = num()
+      const large = num()
+      const sweep = num()
+      const ex = tx(num())
+      const ey = ty(num())
+      out.push(rx.toFixed(2), ry.toFixed(2), String(rot), String(large), String(sweep), ex, ey)
+    } else {
+      out.push(tokens[i++])
+    }
+  }
+  return out.join(' ')
+}
+
+export function computeCellCoverDrawMetrics(
+  pixelBBox: { x: number; y: number; width: number; height: number },
+  photo: CollageCellPhoto,
+): {
+  cx: number
+  cy: number
+  drawW: number
+  drawH: number
+  maxPanX: number
+  maxPanY: number
+} {
+  const { x: bx, y: by, width: bw, height: bh } = pixelBBox
+
+  const rotNorm = ((Math.round(photo.rotation) % 360) + 360) % 360
+  const swapped = rotNorm === 90 || rotNorm === 270
+  const effW = swapped ? photo.naturalHeight : photo.naturalWidth
+  const effH = swapped ? photo.naturalWidth : photo.naturalHeight
+
+  const baseScale = Math.max(bw / Math.max(1, effW), bh / Math.max(1, effH))
+  const totalScale = baseScale * Math.max(1, Math.min(4, photo.scale))
+
+  const drawW = photo.naturalWidth * totalScale
+  const drawH = photo.naturalHeight * totalScale
+  const effDrawW = effW * totalScale
+  const effDrawH = effH * totalScale
+
+  const maxPanX = Math.max(0, (effDrawW - bw) / 2)
+  const maxPanY = Math.max(0, (effDrawH - bh) / 2)
+
+  const clampedX = Math.max(-1, Math.min(1, photo.offsetX))
+  const clampedY = Math.max(-1, Math.min(1, photo.offsetY))
+
+  return {
+    cx: bx + bw / 2 + clampedX * maxPanX,
+    cy: by + bh / 2 + clampedY * maxPanY,
+    drawW,
+    drawH,
+    maxPanX,
+    maxPanY,
+  }
+}
+
+function drawDecorations(
+  ctx: CanvasRenderingContext2D,
+  decorations: StaticTemplateDecoration[] | undefined,
+  width: number,
+  height: number,
+) {
+  if (!decorations || decorations.length === 0) return
+  const scaleX = width / 100
+  const scaleY = height / 100
+  const minScale = Math.min(scaleX, scaleY)
+
+  decorations.forEach((dec) => {
+    ctx.save()
+    if (dec.opacity !== undefined) ctx.globalAlpha = dec.opacity
+
+    if (dec.kind === 'rect') {
+      const rx = (dec.rx ?? 0) * minScale
+      const x = dec.x * scaleX
+      const y = dec.y * scaleY
+      const w = dec.width * scaleX
+      const h = dec.height * scaleY
+      const p = new Path2D(roundedRectSvgPath(x, y, w, h, rx, rx, rx, rx))
+      if (dec.fill && dec.fill !== 'none') {
+        ctx.fillStyle = dec.fill
+        ctx.fill(p)
+      }
+      if (dec.stroke && dec.strokeWidth) {
+        ctx.strokeStyle = dec.stroke
+        ctx.lineWidth = dec.strokeWidth * minScale
+        ctx.stroke(p)
+      }
+    } else if (dec.kind === 'path') {
+      const p = new Path2D()
+      p.addPath(new Path2D(dec.d), new DOMMatrix().scale(scaleX, scaleY))
+      if (dec.fill && dec.fill !== 'none') {
+        ctx.fillStyle = dec.fill
+        ctx.fill(p)
+      }
+      if (dec.stroke && dec.strokeWidth) {
+        ctx.strokeStyle = dec.stroke
+        ctx.lineWidth = dec.strokeWidth * minScale
+        ctx.lineJoin = 'round'
+        ctx.stroke(p)
+      }
+    } else if (dec.kind === 'line') {
+      ctx.strokeStyle = dec.stroke
+      ctx.lineWidth = dec.strokeWidth * minScale
+      ctx.beginPath()
+      ctx.moveTo(dec.x1 * scaleX, dec.y1 * scaleY)
+      ctx.lineTo(dec.x2 * scaleX, dec.y2 * scaleY)
+      ctx.stroke()
+    }
+
+    ctx.restore()
+  })
+}
+
+export async function renderCollageImage(collage: CollageState): Promise<ImageState> {
+  const { cells, strokeMode, isStaticTemplate, staticTemplate } =
+    resolveTemplateDefinition(collage)
+
+  const canvas = document.createElement('canvas')
+  canvas.width = collage.width
+  canvas.height = collage.height
+  const ctx = canvas.getContext('2d')
+
+  if (!ctx || cells.length === 0) {
+    return {
+      src: canvas.toDataURL('image/png'),
+      width: collage.width,
+      height: collage.height,
+    }
+  }
+
+  ctx.fillStyle = collage.borderColor || '#ffffff'
+  ctx.fillRect(0, 0, collage.width, collage.height)
+
+  if (staticTemplate?.decorationsBefore) {
+    drawDecorations(ctx, staticTemplate.decorationsBefore, collage.width, collage.height)
+  }
+
+  const loadedImages = new Map<string, HTMLImageElement>()
+  await Promise.all(
+    Array.from(new Set(Object.values(collage.photos).map((p) => p.src))).map(async (src) => {
+      try {
+        const img = await getCachedCollageImg(src)
+        loadedImages.set(src, img)
+      } catch {
+        // Ignore broken image load
+      }
+    }),
+  )
+
+  const orderedCells = cells
+    .map((cell, index) => ({ cell, index }))
+    .sort((a, b) => (a.cell.zIndex ?? 0) - (b.cell.zIndex ?? 0) || a.index - b.index)
+
+  const minSide = Math.min(collage.width, collage.height)
+  const spacingPx = (Math.max(0, collage.spacing) / 1000) * minSide
+
+  orderedCells.forEach(({ cell, index }) => {
+    const geom = resolveCollageCellGeometry(
+      collage,
+      cell,
+      cells,
+      strokeMode,
+      isStaticTemplate,
+    )
+    const photo = collage.photos[index]
+    const imgEl = photo ? loadedImages.get(photo.src) : undefined
+
+    // Optional mat frame behind cell (for static templates like Fashion Collection & Travel Anywhere)
+    if (staticTemplate?.cellFrameStyle) {
+      const f = staticTemplate.cellFrameStyle
+      const fx = geom.pixelBBox.x - (f.padX / 100) * collage.width
+      const fy = geom.pixelBBox.y - (f.padTop / 100) * collage.height
+      const fw = geom.pixelBBox.width + ((f.padX * 2) / 100) * collage.width
+      const fh = geom.pixelBBox.height + ((f.padTop + f.padBottom) / 100) * collage.height
+      const fr = (Math.max(0, collage.cornerRadius) / 1000) * minSide
+      const framePath = new Path2D(roundedRectSvgPath(fx, fy, fw, fh, fr, fr, fr, fr))
+      ctx.save()
+      if (f.shadow) {
+        ctx.shadowColor = 'rgba(15, 23, 42, 0.18)'
+        ctx.shadowBlur = 18
+        ctx.shadowOffsetY = 6
+      }
+      ctx.fillStyle = f.color
+      ctx.fill(framePath)
+      ctx.restore()
+    }
+
+    ctx.save()
+    ctx.clip(geom.pixelPath2D)
+
+    if (photo && imgEl) {
+      const { cx, cy, drawW, drawH } = computeCellCoverDrawMetrics(geom.pixelBBox, photo)
+      ctx.translate(cx, cy)
+      if (photo.rotation) {
+        ctx.rotate((photo.rotation * Math.PI) / 180)
+      }
+      ctx.imageSmoothingEnabled = true
+      ctx.imageSmoothingQuality = 'high'
+      ctx.drawImage(imgEl, -drawW / 2, -drawH / 2, drawW, drawH)
+    } else {
+      ctx.fillStyle = '#ffffff'
+      ctx.fillRect(0, 0, collage.width, collage.height)
+    }
+
+    ctx.restore()
+
+    // Border / spacing stroke
+    if (!geom.isInsetRect) {
+      if (spacingPx > 0 || (strokeMode === 'framed' && (cell.zIndex ?? 0) > 0)) {
+        const strokeW =
+          strokeMode === 'framed' && (cell.zIndex ?? 0) > 0
+            ? Math.max(8, spacingPx * 1.4)
+            : spacingPx
+        if (strokeW > 0) {
+          ctx.save()
+          ctx.strokeStyle = collage.borderColor || '#ffffff'
+          ctx.lineWidth = strokeW
+          ctx.lineJoin = 'round'
+          ctx.lineCap = 'round'
+          ctx.stroke(geom.pixelPath2D)
+          ctx.restore()
+        }
+      }
+    }
+  })
+
+  if (staticTemplate?.decorationsAfter) {
+    drawDecorations(ctx, staticTemplate.decorationsAfter, collage.width, collage.height)
+  }
+
+  return {
+    src: canvas.toDataURL('image/png'),
+    width: collage.width,
+    height: collage.height,
+  }
+}
