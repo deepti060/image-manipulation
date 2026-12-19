@@ -174,6 +174,7 @@ export function TemplatesPanel() {
   const setCollage = useEditorStore((s) => s.setCollage)
   const setActiveTab = useEditorStore((s) => s.setActiveTab)
   const setSelectedCollageCell = useEditorStore((s) => s.setSelectedCollageCell)
+  const setTemplateLoading = useEditorStore((s) => s.setTemplateLoading)
 
   const [searchQuery, setSearchQuery] = useState('')
   const [category, setCategory] = useState<StaticTemplateCategory>('all')
@@ -203,6 +204,7 @@ export function TemplatesPanel() {
   const handleApplyTemplate = async (tpl: StaticCollageTemplate) => {
     if (loadingId) return
     setLoadingId(tpl.id)
+    setTemplateLoading(true)
     try {
       const photos: Record<number, CollageCellPhoto> = {}
       await Promise.all(
@@ -248,6 +250,8 @@ export function TemplatesPanel() {
         shapes: [],
         ungroupedGroupIds: [],
       })
+    } catch {
+      setTemplateLoading(false)
     } finally {
       setLoadingId(null)
     }

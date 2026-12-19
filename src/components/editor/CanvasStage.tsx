@@ -108,6 +108,7 @@ export function CanvasStage({
   const cropResetTick = useEditorStore((s) => s.cropResetTick)
   const zoom = useEditorStore((s) => s.zoom)
   const isComparing = useEditorStore((s) => s.isComparing)
+  const isTemplateLoading = useEditorStore((s) => s.isTemplateLoading)
 
   const isMosaicMode = useEditorStore((s) => s.isMosaicMode)
   const mosaicPattern = useEditorStore((s) => s.mosaicPattern)
@@ -122,6 +123,7 @@ export function CanvasStage({
   const setCropRegion = useEditorStore((s) => s.setCropRegion)
   const setZoom = useEditorStore((s) => s.setZoom)
   const setIsComparing = useEditorStore((s) => s.setIsComparing)
+  const setTemplateLoading = useEditorStore((s) => s.setTemplateLoading)
   const setIsMosaicMode = useEditorStore((s) => s.setIsMosaicMode)
   const setMosaicHasStrokes = useEditorStore((s) => s.setMosaicHasStrokes)
   const commitState = useEditorStore((s) => s.commitState)
@@ -140,6 +142,7 @@ export function CanvasStage({
     visible: false,
   })
   const [mosaicApplying, setMosaicApplying] = useState(false)
+  const [mosaicError, setMosaicError] = useState<string | null>(null)
 
   const containerRef = useRef<HTMLDivElement | null>(null)
   const canvasElRef = useRef<HTMLCanvasElement | null>(null)
@@ -986,6 +989,7 @@ export function CanvasStage({
           canvas.requestRenderAll()
         }
       }
+      if (!cancelled && isTemplateLoading) setTemplateLoading(false)
     }
 
     void renderScene()
@@ -997,6 +1001,7 @@ export function CanvasStage({
     image,
     previewSrc,
     isComparing,
+    isTemplateLoading,
     texts,
     textGraphics,
     shapes,
@@ -1106,6 +1111,7 @@ export function CanvasStage({
 
     mosaicApplyingRef.current = true
     setMosaicApplying(true)
+    setMosaicError(null)
     void applyMosaicWithMask(
       curImage.src,
       curImage.width,
@@ -1117,6 +1123,9 @@ export function CanvasStage({
       .then((nextImage) => {
         commitState({ image: nextImage })
         setIsMosaicMode(false)
+      })
+      .catch(() => {
+        setMosaicError('Could not apply mosaic. Try again or use a smaller image.')
       })
       .finally(() => {
         mosaicApplyingRef.current = false
@@ -1318,6 +1327,25 @@ export function CanvasStage({
         className={image ? 'relative mx-auto' : 'hidden'}
         style={{ width: overlaySize.width, height: overlaySize.height }}
       >
+        {isTemplateLoading && image && imageBox.width > 0 && (
+          <div
+            role="status"
+            aria-live="polite"
+            aria-label="Applying template"
+            className="absolute z-40 flex items-center justify-center rounded-sm bg-slate-950/35 backdrop-blur-[2px]"
+            style={{
+              left: imageBox.left,
+              top: imageBox.top,
+              width: imageBox.width,
+              height: imageBox.height,
+            }}
+          >
+            <div className="flex items-center gap-2 rounded-full border border-white/30 bg-slate-950/75 px-4 py-2 text-sm font-semibold text-white shadow-lg">
+              <span className="h-4 w-4 animate-spin rounded-full border-2 border-white/40 border-t-white" />
+              Applying template…
+            </div>
+          </div>
+        )}
         {image && imageBox.width > 0 && (
           <div
             aria-hidden="true"
@@ -1421,6 +1449,13 @@ export function CanvasStage({
                 ? 'Drag on the image to paint mosaic, then click Apply'
                 : 'Drag on the image to erase mosaic'}
           </div>
+        </div>
+      )}
+
+      {mosaicError && (
+        <div role="alert" className="pointer-events-auto absolute bottom-16 left-1/2 z-30 -translate-x-1/2 rounded-lg bg-rose-50 px-3 py-2 text-xs text-rose-800 shadow dark:bg-rose-950 dark:text-rose-100">
+          {mosaicError}
+          <button type="button" className="ml-2 font-semibold underline" onClick={() => setMosaicError(null)}>Dismiss</button>
         </div>
       )}
 

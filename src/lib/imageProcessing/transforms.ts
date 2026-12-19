@@ -51,7 +51,7 @@ export async function resizeImageDataUrl(
   offscreen.width = w
   offscreen.height = h
   const ctx = offscreen.getContext('2d')
-  if (!ctx) return { src, width: w, height: h }
+  if (!ctx) throw new Error('Could not create a canvas to resize the image.')
   ctx.imageSmoothingEnabled = true
   ctx.imageSmoothingQuality = 'high'
   ctx.drawImage(imgEl, 0, 0, w, h)

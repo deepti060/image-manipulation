@@ -66,6 +66,7 @@ type EditorStore = {
   activeTab: EditorTab
   zoom: number | 'fit'
   isComparing: boolean
+  isTemplateLoading: boolean
 
   // Crop state
   isCropping: boolean
@@ -95,6 +96,7 @@ type EditorStore = {
   setSelectedId: (id: string | null) => void
   setZoom: (zoom: number | 'fit') => void
   setIsComparing: (comparing: boolean) => void
+  setTemplateLoading: (loading: boolean) => void
   loadImage: (image: ImageState, pushHistory?: boolean) => void
   setCollage: (
     collage: CollageState | null,
@@ -184,6 +186,7 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
   activeTab: 'crop',
   zoom: 'fit',
   isComparing: false,
+  isTemplateLoading: false,
 
   isCropping: false,
   cropShape: 'freeform',
@@ -221,6 +224,7 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
     }),
 
   setIsComparing: (isComparing) => set({ isComparing }),
+  setTemplateLoading: (isTemplateLoading) => set({ isTemplateLoading }),
 
   loadImage: (image, pushHistory = false) =>
     set((state) => {
@@ -352,14 +356,15 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
       cropTargetSize: null,
       cropRegion: null,
       cropResetTick: state.cropResetTick + 1,
-      cropShape:
-        cropAspect !== 1 && isAspectLockedCropShape(state.cropShape)
-          ? state.cropShape === 'circle'
-            ? 'ellipse'
-            : cropAspect === null
-              ? 'freeform'
+      cropShape: isAspectLockedCropShape(state.cropShape)
+        ? state.cropShape === 'circle' && cropAspect === 1
+          ? 'circle'
+          : cropAspect === null
+            ? 'freeform'
+            : cropAspect === 1
+              ? 'square'
               : 'rectangle'
-          : state.cropShape,
+        : state.cropShape,
     })),
   setCropCornerRadius: (cropCornerRadius) => set({ cropCornerRadius }),
   setCropRegion: (cropRegion) => set({ cropRegion }),

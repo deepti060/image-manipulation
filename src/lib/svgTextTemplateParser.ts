@@ -457,6 +457,9 @@ export async function parseSvgTemplateForCanvas(params: {
   const originY = Math.max(8, (imageHeight - height) / 2)
 
   const response = await fetch(template.src)
+  if (!response.ok) {
+    throw new Error(`Failed to load text template: ${template.src}`)
+  }
   const svgRaw = await response.text()
   const doc = new DOMParser().parseFromString(svgRaw, 'image/svg+xml')
   const svgRoot = doc.documentElement

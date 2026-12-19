@@ -272,7 +272,6 @@ export function AdjustmentsPanel() {
   const frame = useEditorStore((s) => s.frame)
   const setAdjustments = useEditorStore((s) => s.setAdjustments)
   const resetAdjustments = useEditorStore((s) => s.resetAdjustments)
-  const resetFrame = useEditorStore((s) => s.resetFrame)
   const commitState = useEditorStore((s) => s.commitState)
 
   const isMosaicMode = useEditorStore((s) => s.isMosaicMode)
@@ -290,6 +289,7 @@ export function AdjustmentsPanel() {
   const triggerMosaicCancel = useEditorStore((s) => s.triggerMosaicCancel)
 
   const [applying, setApplying] = useState(false)
+  const [applyError, setApplyError] = useState<string | null>(null)
   const [openSections, setOpenSections] = useState({
     light: true,
     color: true,
@@ -312,6 +312,7 @@ export function AdjustmentsPanel() {
   const handleApply = async () => {
     if (!image || !hasPendingAdjustments(adjustments, filter, frame) || applying) return
     setApplying(true)
+    setApplyError(null)
     try {
       const nextSrc = await renderProcessedDataUrl(
         image.src,
@@ -327,9 +328,8 @@ export function AdjustmentsPanel() {
         filter: { ...DEFAULT_FILTER },
         frame: { ...DEFAULT_FRAME },
       })
-      resetAdjustments()
-      useEditorStore.getState().resetFilter()
-      resetFrame()
+    } catch {
+      setApplyError('Could not apply these edits. Try again or use a smaller image.')
     } finally {
       setApplying(false)
     }
@@ -355,6 +355,7 @@ export function AdjustmentsPanel() {
 
   return (
     <div className="flex flex-col gap-3.5">
+      {applyError && <p role="alert" className="text-xs text-rose-600 dark:text-rose-300">{applyError}</p>}
       {/* Header Bar */}
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-2">

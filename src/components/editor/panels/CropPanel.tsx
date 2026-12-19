@@ -157,6 +157,7 @@ export function CropPanel() {
   const [resizeHeight, setResizeHeight] = useState<number | ''>('')
   const [lockAspect, setLockAspect] = useState(false)
   const [resizeHint, setResizeHint] = useState<string | null>(null)
+  const [operationError, setOperationError] = useState<string | null>(null)
   const [showRotateFlip, setShowRotateFlip] = useState(true)
   const [showSocialSizes, setShowSocialSizes] = useState(true)
   const [busy, setBusy] = useState(false)
@@ -222,6 +223,7 @@ export function CropPanel() {
   const handleApplyCrop = async () => {
     if (!image || !cropRegion || busy) return
     setBusy(true)
+    setOperationError(null)
     try {
       const cropped = await cropImageByShape(
         image.src,
@@ -259,6 +261,8 @@ export function CropPanel() {
           height: Math.max(10, sh.height * scaleY),
         })),
       })
+    } catch {
+      setOperationError('Could not crop this image. Try again or use a smaller image.')
     } finally {
       setBusy(false)
     }
@@ -374,6 +378,7 @@ export function CropPanel() {
       return
     }
     setResizeHint(null)
+    setOperationError(null)
     setIsCropping(false)
     setBusy(true)
     try {
@@ -406,6 +411,8 @@ export function CropPanel() {
           height: Math.max(10, s.height * scaleY),
         })),
       })
+    } catch {
+      setOperationError('Could not resize this image. Try a smaller output size.')
     } finally {
       setBusy(false)
     }
@@ -413,6 +420,7 @@ export function CropPanel() {
 
   return (
     <div className="flex flex-col gap-5">
+      {operationError && <p role="alert" className="text-xs text-rose-600 dark:text-rose-300">{operationError}</p>}
       {/* Rotate & Flip */}
       <section className="flex flex-col gap-3 rounded-xl border border-slate-200 bg-slate-50/70 p-3 dark:border-slate-800 dark:bg-slate-800/40">
         <button

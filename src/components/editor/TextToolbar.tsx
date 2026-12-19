@@ -99,6 +99,7 @@ function rotatePointAround(
 
 export function TextToolbar() {
   const image = useEditorStore((s) => s.image)
+  const collage = useEditorStore((s) => s.collage)
   const texts = useEditorStore((s) => s.texts)
   const textGraphics = useEditorStore((s) => s.textGraphics)
   const shapes = useEditorStore((s) => s.shapes)
@@ -211,6 +212,7 @@ export function TextToolbar() {
     if (!hasSelection) return
     dragSnapshotRef.current = {
       image,
+      collage,
       texts,
       textGraphics,
       shapes,

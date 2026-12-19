@@ -1,26 +1,22 @@
 'use client'
 
-import { ChevronRight, Plus, Search, X } from 'lucide-react'
+import { Plus, Search, X } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { parseSvgTemplateForCanvas } from '@/lib/svgTextTemplateParser'
 import { TEXT_TEMPLATE_CATEGORIES, type TextTemplateItem } from '@/lib/textTemplates'
 import { useEditorStore } from '@/store/editorStore'
-import type { TextTemplateCategoryId } from '@/types/editor'
-
-const MOBILE_PREVIEW_COUNT = 6
-const DESKTOP_PREVIEW_COUNT = 4
 
 export function TextPanel() {
   const image = useEditorStore((s) => s.image)
   const textDraft = useEditorStore((s) => s.textDraft)
   const addText = useEditorStore((s) => s.addText)
   const addTextTemplate = useEditorStore((s) => s.addTextTemplate)
+  const setTemplateLoading = useEditorStore((s) => s.setTemplateLoading)
 
   const [searchQuery, setSearchQuery] = useState('')
   const [loadingTemplateId, setLoadingTemplateId] = useState<string | null>(null)
-  const [expandedCategories, setExpandedCategories] = useState<
-    Partial<Record<TextTemplateCategoryId, boolean>>
-  >({})
+  const [templateError, setTemplateError] = useState<string | null>(null)
+  const [failedPreviews, setFailedPreviews] = useState<Record<string, boolean>>({})
 
   const handleAddText = () => {
     if (!image) return
@@ -49,6 +45,8 @@ export function TextPanel() {
   const handleAddTemplate = async (tpl: TextTemplateItem) => {
     if (!image || loadingTemplateId) return
     setLoadingTemplateId(tpl.id)
+    setTemplateLoading(true)
+    setTemplateError(null)
     try {
       const parsed = await parseSvgTemplateForCanvas({
         template: tpl,
@@ -56,7 +54,13 @@ export function TextPanel() {
         imageHeight: image.height,
         textDraft,
       })
+      if (parsed.texts.length === 0 && !parsed.graphic) {
+        throw new Error('Template contains no editable elements.')
+      }
       addTextTemplate(parsed)
+    } catch {
+      setTemplateError(`Could not load “${tpl.label}”. Please try again.`)
+      setTemplateLoading(false)
     } finally {
       setLoadingTemplateId(null)
     }
@@ -79,6 +83,11 @@ export function TextPanel() {
 
   return (
     <div className="flex flex-col gap-4">
+      {templateError && (
+        <p role="alert" className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700 dark:border-rose-900 dark:bg-rose-950/40 dark:text-rose-200">
+          {templateError}
+        </p>
+      )}
       <button
         type="button"
         onClick={handleAddText}
@@ -117,42 +126,16 @@ export function TextPanel() {
       ) : (
         <div className="flex flex-col gap-4">
           {filteredCategories.map((category) => {
-            const isExpanded = Boolean(expandedCategories[category.id]) || Boolean(normalizedQuery)
-            const hasMoreDesktop = category.items.length > DESKTOP_PREVIEW_COUNT && !normalizedQuery
-            const hasMoreMobile = category.items.length > MOBILE_PREVIEW_COUNT && !normalizedQuery
-            const visibleItems = isExpanded
-              ? category.items
-              : category.items.slice(0, MOBILE_PREVIEW_COUNT)
-
             return (
               <section key={category.id} className="flex flex-col gap-2">
                 <div className="flex items-center justify-between">
                   <h3 className="text-xs font-semibold text-slate-700 dark:text-slate-200">
                     {category.label}
                   </h3>
-                  {(hasMoreDesktop || hasMoreMobile) && (
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setExpandedCategories((prev) => ({
-                          ...prev,
-                          [category.id]: !isExpanded,
-                        }))
-                      }
-                      className={`${
-                        !hasMoreMobile && hasMoreDesktop ? 'hidden sm:flex' : 'flex'
-                      } cursor-pointer items-center gap-0.5 text-[11px] font-medium text-slate-500 transition hover:text-teal-600 dark:text-slate-400 dark:hover:text-teal-400`}
-                    >
-                      <span>{isExpanded ? 'Less' : 'More'}</span>
-                      <ChevronRight
-                        className={`h-3 w-3 transition-transform ${isExpanded ? 'rotate-90' : ''}`}
-                      />
-                    </button>
-                  )}
                 </div>
 
                 <div className="grid grid-cols-3 gap-1.5 sm:grid-cols-2 sm:gap-2">
-                  {visibleItems.map((tpl, idx) => (
+                  {category.items.map((tpl) => (
                     <button
                       key={tpl.id}
                       type="button"
@@ -160,20 +143,27 @@ export function TextPanel() {
                       aria-label={`Add ${tpl.label}`}
                       onClick={() => void handleAddTemplate(tpl)}
                       disabled={loadingTemplateId === tpl.id}
-                      className={`group ${
-                        !isExpanded && idx >= DESKTOP_PREVIEW_COUNT ? 'flex sm:hidden' : 'flex'
-                      } aspect-[4/3] cursor-pointer items-center justify-center overflow-hidden rounded-lg border p-1.5 transition hover:ring-2 hover:ring-teal-500/70 ${
+                      className={`group relative flex aspect-[4/3] cursor-pointer items-center justify-center overflow-hidden rounded-lg border p-1.5 transition hover:ring-2 hover:ring-teal-500/70 ${
                         tpl.cardTone === 'dark'
                           ? 'border-slate-700/80 bg-[#1e222e] hover:bg-[#252a38]'
                           : 'border-slate-200 bg-slate-100 hover:bg-slate-200/70 dark:border-slate-700 dark:bg-slate-200/95 dark:hover:bg-white'
                       }`}
                     >
-                      <img
-                        src={tpl.src}
-                        alt={tpl.label}
-                        loading="lazy"
-                        className="max-h-full max-w-full object-contain transition-transform duration-150 group-hover:scale-105"
-                      />
+                      {failedPreviews[tpl.id] ? (
+                        <span className={`px-2 text-center text-[10px] font-medium ${tpl.cardTone === 'dark' ? 'text-white' : 'text-slate-600 dark:text-slate-700'}`}>
+                          {tpl.label}
+                        </span>
+                      ) : (
+                        <img
+                          src={tpl.src}
+                          alt={tpl.label}
+                          decoding="async"
+                          onError={() =>
+                            setFailedPreviews((prev) => ({ ...prev, [tpl.id]: true }))
+                          }
+                          className="max-h-full max-w-full object-contain transition-transform duration-150 group-hover:scale-105"
+                        />
+                      )}
                     </button>
                   ))}
                 </div>

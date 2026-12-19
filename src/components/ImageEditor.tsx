@@ -50,6 +50,7 @@ export function ImageEditor() {
   const [isExporting, setIsExporting] = useState(false)
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
   const [loadingSampleSrc, setLoadingSampleSrc] = useState<string | null>(null)
+  const [editorError, setEditorError] = useState<string | null>(null)
 
   const fileInputRef = useRef<HTMLInputElement | null>(null)
   const fabricRef = useRef<FabricCanvas | null>(null)
@@ -107,18 +108,27 @@ export function ImageEditor() {
     commitState,
   ])
 
-  useEditorShortcuts(fabricRef, handleApplyCropFromShortcut)
+  useEditorShortcuts(fabricRef, handleShortcutCrop)
 
   const handleFile = useCallback(
     (file: File) => {
-      if (!file.type.startsWith('image/')) return
+      if (!file.type.startsWith('image/')) {
+        setEditorError('Choose a supported image file.')
+        return
+      }
+      setEditorError(null)
       const reader = new FileReader()
       reader.onload = async () => {
         const src = typeof reader.result === 'string' ? reader.result : ''
         if (!src) return
-        const img = await loadHtmlImage(src)
-        loadImage({ src, width: img.naturalWidth, height: img.naturalHeight }, Boolean(image))
+        try {
+          const img = await loadHtmlImage(src)
+          loadImage({ src, width: img.naturalWidth, height: img.naturalHeight }, Boolean(image))
+        } catch {
+          setEditorError('This image could not be opened. Try another file.')
+        }
       }
+      reader.onerror = () => setEditorError('The image file could not be read.')
       reader.readAsDataURL(file)
     },
     [image, loadImage],
@@ -147,6 +157,7 @@ export function ImageEditor() {
   const handleDownload = async () => {
     if (!image || isExporting) return
     setIsExporting(true)
+    setEditorError(null)
     try {
       const dataUrl = await exportComposition({
         image,
@@ -163,8 +174,18 @@ export function ImageEditor() {
       link.href = dataUrl
       link.download = `edited-image.${ext}`
       link.click()
+    } catch {
+      setEditorError('The image could not be exported. Try a smaller image or another format.')
     } finally {
       setIsExporting(false)
+    }
+  }
+
+  const handleShortcutCrop = async () => {
+    try {
+      await handleApplyCropFromShortcut()
+    } catch {
+      setEditorError('Could not crop this image. Try again or use a smaller image.')
     }
   }
 
@@ -187,6 +208,15 @@ export function ImageEditor() {
         onUploadClick={() => fileInputRef.current?.click()}
         onDownload={handleDownload}
       />
+
+      {editorError && (
+        <div role="alert" className="border-b border-rose-200 bg-rose-50 px-4 py-2 text-center text-sm text-rose-800 dark:border-rose-900 dark:bg-rose-950/50 dark:text-rose-200">
+          {editorError}
+          <button type="button" className="ml-3 font-semibold underline" onClick={() => setEditorError(null)}>
+            Dismiss
+          </button>
+        </div>
+      )}
 
       <div className="flex min-h-0 min-w-0 w-full flex-1 flex-col-reverse overflow-hidden md:flex-row">
         <EditorSidebar

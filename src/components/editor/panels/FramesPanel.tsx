@@ -12,12 +12,7 @@ import {
   type FrameOption,
 } from '@/lib/imageProcessing/frames'
 import { useEditorStore } from '@/store/editorStore'
-import {
-  DEFAULT_ADJUSTMENTS,
-  DEFAULT_FILTER,
-  DEFAULT_FRAME,
-  type FrameCategoryId,
-} from '@/types/editor'
+import { DEFAULT_ADJUSTMENTS, DEFAULT_FILTER, DEFAULT_FRAME, type FrameCategoryId } from '@/types/editor'
 import { ColorPickerGrid } from '../ui/ColorPickerGrid'
 import { RangeSlider } from '../ui/RangeSlider'
 
@@ -267,8 +262,6 @@ export function FramesPanel() {
   const frame = useEditorStore((s) => s.frame)
   const setFrame = useEditorStore((s) => s.setFrame)
   const resetFrame = useEditorStore((s) => s.resetFrame)
-  const resetAdjustments = useEditorStore((s) => s.resetAdjustments)
-  const resetFilter = useEditorStore((s) => s.resetFilter)
   const commitState = useEditorStore((s) => s.commitState)
 
   const [openCategory, setOpenCategory] = useState<FrameCategoryId | null>(null)
@@ -276,12 +269,14 @@ export function FramesPanel() {
     Partial<Record<FrameCategoryId, boolean>>
   >({})
   const [applying, setApplying] = useState(false)
+  const [applyError, setApplyError] = useState<string | null>(null)
 
   const isActive = frame.style !== 'none'
 
   const handleApply = async () => {
     if (!image || !hasPendingAdjustments(adjustments, filter, frame) || applying) return
     setApplying(true)
+    setApplyError(null)
     try {
       const nextSrc = await renderProcessedDataUrl(
         image.src,
@@ -297,9 +292,8 @@ export function FramesPanel() {
         filter: { ...DEFAULT_FILTER },
         frame: { ...DEFAULT_FRAME },
       })
-      resetFrame()
-      resetAdjustments()
-      resetFilter()
+    } catch {
+      setApplyError('Could not apply this frame. Try again or use a smaller image.')
     } finally {
       setApplying(false)
     }
@@ -309,6 +303,7 @@ export function FramesPanel() {
 
   return (
     <div className="flex flex-col gap-4">
+      {applyError && <p role="alert" className="text-xs text-rose-600 dark:text-rose-300">{applyError}</p>}
       <div className="flex items-center justify-between">
         <h2 className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
           Frames
