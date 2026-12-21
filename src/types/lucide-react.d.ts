@@ -12,8 +12,10 @@ declare module 'lucide-react' {
   export const AlignCenter: LucideIcon
   export const AlignLeft: LucideIcon
   export const AlignRight: LucideIcon
+  export const ArrowDown: LucideIcon
   export const ArrowLeftRight: LucideIcon
   export const ArrowRight: LucideIcon
+  export const ArrowUp: LucideIcon
   export const Bold: LucideIcon
   export const Brush: LucideIcon
   export const Camera: LucideIcon
@@ -33,6 +35,7 @@ declare module 'lucide-react' {
   export const Eraser: LucideIcon
   export const Eye: LucideIcon
   export const EyeOff: LucideIcon
+  export const FilePlus2: LucideIcon
   export const FileText: LucideIcon
   export const Film: LucideIcon
   export const FlaskConical: LucideIcon
@@ -60,11 +63,14 @@ declare module 'lucide-react' {
   export const LogIn: LucideIcon
   export const LogOut: LucideIcon
   export const Mail: LucideIcon
+  export const Maximize: LucideIcon
   export const Maximize2: LucideIcon
   export const Menu: LucideIcon
+  export const Minimize: LucideIcon
   export const Minus: LucideIcon
   export const Monitor: LucideIcon
   export const Moon: LucideIcon
+  export const Move: LucideIcon
   export const Paintbrush: LucideIcon
   export const Palette: LucideIcon
   export const PenLine: LucideIcon

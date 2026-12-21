@@ -10,9 +10,11 @@ import { RangeSlider } from '../ui/RangeSlider'
 
 export function ShapesPanel() {
   const image = useEditorStore((s) => s.image)
+  const collage = useEditorStore((s) => s.collage)
   const texts = useEditorStore((s) => s.texts)
   const textGraphics = useEditorStore((s) => s.textGraphics)
   const shapes = useEditorStore((s) => s.shapes)
+  const ungroupedGroupIds = useEditorStore((s) => s.ungroupedGroupIds)
   const adjustments = useEditorStore((s) => s.adjustments)
   const filter = useEditorStore((s) => s.filter)
   const frame = useEditorStore((s) => s.frame)
@@ -35,9 +37,11 @@ export function ShapesPanel() {
     if (!selectedShape) return
     dragSnapshotRef.current = {
       image,
+      collage,
       texts,
       textGraphics,
       shapes,
+      ungroupedGroupIds,
       adjustments: { ...adjustments },
       filter: { ...filter },
       frame: { ...frame },

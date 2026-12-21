@@ -9,6 +9,7 @@ import {
   type FrameSettings,
   type ImageAdjustments,
   type ImageState,
+  type OverlayImageObject,
   type ShapeObject,
   type TextGraphicObject,
   type TextObject,
@@ -51,7 +52,7 @@ export async function resizeImageDataUrl(
   offscreen.width = w
   offscreen.height = h
   const ctx = offscreen.getContext('2d')
-  if (!ctx) return { src, width: w, height: h }
+  if (!ctx) throw new Error('Could not create a canvas to resize the image.')
   ctx.imageSmoothingEnabled = true
   ctx.imageSmoothingQuality = 'high'
   ctx.drawImage(imgEl, 0, 0, w, h)
@@ -150,6 +151,7 @@ export async function exportComposition(params: {
   filter: FilterSettings
   frame?: FrameSettings
   shapes: ShapeObject[]
+  overlayImages?: OverlayImageObject[]
   texts: TextObject[]
   textGraphics?: TextGraphicObject[]
   format: ExportFormat
@@ -161,6 +163,7 @@ export async function exportComposition(params: {
     filter,
     frame = DEFAULT_FRAME,
     shapes,
+    overlayImages = [],
     texts,
     textGraphics = [],
     format,
@@ -187,6 +190,25 @@ export async function exportComposition(params: {
   shapes.forEach((sh) => {
     staticCanvas.add(createFabricShape(sh, 1, 0, 0, false))
   })
+
+  for (const item of overlayImages) {
+    const overlayNode = await FabricImage.fromURL(item.src)
+    const srcW = overlayNode.width || item.width || 200
+    const srcH = overlayNode.height || item.height || 200
+    overlayNode.set({
+      left: item.x,
+      top: item.y,
+      scaleX: item.width / srcW,
+      scaleY: item.height / srcH,
+      angle: item.rotation,
+      opacity: (item.opacity ?? 100) / 100,
+      flipX: Boolean(item.flipX),
+      flipY: Boolean(item.flipY),
+      originX: 'left',
+      originY: 'top',
+    })
+    staticCanvas.add(overlayNode)
+  }
 
   for (const item of textGraphics) {
     const graphicNode = await FabricImage.fromURL(item.src)

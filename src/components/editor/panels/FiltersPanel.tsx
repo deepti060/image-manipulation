@@ -9,12 +9,7 @@ import {
 } from '@/lib/imageProcessing/adjustments'
 import { FILTER_CATEGORIES } from '@/lib/imageProcessing/filters'
 import { useEditorStore } from '@/store/editorStore'
-import {
-  DEFAULT_ADJUSTMENTS,
-  DEFAULT_FILTER,
-  DEFAULT_FRAME,
-  type FilterCategoryId,
-} from '@/types/editor'
+import { DEFAULT_ADJUSTMENTS, DEFAULT_FILTER, DEFAULT_FRAME, type FilterCategoryId } from '@/types/editor'
 import { RangeSlider } from '../ui/RangeSlider'
 
 export function FiltersPanel() {
@@ -24,8 +19,6 @@ export function FiltersPanel() {
   const frame = useEditorStore((s) => s.frame)
   const setFilter = useEditorStore((s) => s.setFilter)
   const resetFilter = useEditorStore((s) => s.resetFilter)
-  const resetAdjustments = useEditorStore((s) => s.resetAdjustments)
-  const resetFrame = useEditorStore((s) => s.resetFrame)
   const commitState = useEditorStore((s) => s.commitState)
 
   const [thumbState, setThumbState] = useState<{ src: string; map: Record<string, string> }>({
@@ -34,6 +27,7 @@ export function FiltersPanel() {
   })
   const [openCategory, setOpenCategory] = useState<FilterCategoryId | null>(null)
   const [applying, setApplying] = useState(false)
+  const [applyError, setApplyError] = useState<string | null>(null)
 
   const thumbnails = image && thumbState.src === image.src ? thumbState.map : {}
 
@@ -80,6 +74,7 @@ export function FiltersPanel() {
   const handleApply = async () => {
     if (!image || !hasPendingAdjustments(adjustments, filter, frame) || applying) return
     setApplying(true)
+    setApplyError(null)
     try {
       const nextSrc = await renderProcessedDataUrl(
         image.src,
@@ -95,9 +90,8 @@ export function FiltersPanel() {
         filter: { ...DEFAULT_FILTER },
         frame: { ...DEFAULT_FRAME },
       })
-      resetFilter()
-      resetAdjustments()
-      resetFrame()
+    } catch {
+      setApplyError('Could not apply this effect. Try again or use a smaller image.')
     } finally {
       setApplying(false)
     }
@@ -105,6 +99,7 @@ export function FiltersPanel() {
 
   return (
     <div className="flex flex-col gap-3">
+      {applyError && <p role="alert" className="text-xs text-rose-600 dark:text-rose-300">{applyError}</p>}
       <div className="flex items-center justify-between">
         <h2 className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
           Effects

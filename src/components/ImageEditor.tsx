@@ -7,16 +7,20 @@ import { EditorHeader } from '@/components/editor/EditorHeader'
 import { EditorSidebar } from '@/components/editor/EditorSidebar'
 import { useDebouncePreview } from '@/hooks/useDebouncePreview'
 import { useEditorShortcuts } from '@/hooks/useEditorShortcuts'
+import { IMAGE_FILE_ACCEPT, isSupportedImageFile, readFileAsDataUrl } from '@/lib/imageFiles'
 import { cropImageByShape } from '@/lib/imageProcessing/crop'
 import { exportComposition, loadHtmlImage } from '@/lib/imageProcessing/transforms'
 import { useEditorStore } from '@/store/editorStore'
-import type { EditorTab, ExportFormat } from '@/types/editor'
+import type { EditorTab, ExportFormat, OverlayImageObject } from '@/types/editor'
+
+const EMPTY_OVERLAYS: OverlayImageObject[] = []
 
 export function ImageEditor() {
   const image = useEditorStore((s) => s.image)
   const texts = useEditorStore((s) => s.texts)
   const textGraphics = useEditorStore((s) => s.textGraphics)
   const shapes = useEditorStore((s) => s.shapes)
+  const overlayImages = useEditorStore((s) => s.overlayImages) ?? EMPTY_OVERLAYS
   const adjustments = useEditorStore((s) => s.adjustments)
   const filter = useEditorStore((s) => s.filter)
   const frame = useEditorStore((s) => s.frame)
@@ -50,6 +54,7 @@ export function ImageEditor() {
   const [isExporting, setIsExporting] = useState(false)
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
   const [loadingSampleSrc, setLoadingSampleSrc] = useState<string | null>(null)
+  const [editorError, setEditorError] = useState<string | null>(null)
 
   const fileInputRef = useRef<HTMLInputElement | null>(null)
   const fabricRef = useRef<FabricCanvas | null>(null)
@@ -93,6 +98,13 @@ export function ImageEditor() {
         width: Math.max(10, sh.width * scaleX),
         height: Math.max(10, sh.height * scaleY),
       })),
+      overlayImages: overlayImages.map((ov) => ({
+        ...ov,
+        x: (ov.x - cropRegion.x) * scaleX,
+        y: (ov.y - cropRegion.y) * scaleY,
+        width: Math.max(16, ov.width * scaleX),
+        height: Math.max(16, ov.height * scaleY),
+      })),
     })
   }, [
     image,
@@ -103,23 +115,37 @@ export function ImageEditor() {
     texts,
     textGraphics,
     shapes,
+    overlayImages,
     setIsCropping,
     commitState,
   ])
 
-  useEditorShortcuts(fabricRef, handleApplyCropFromShortcut)
+  const handleShortcutCrop = useCallback(async () => {
+    try {
+      await handleApplyCropFromShortcut()
+    } catch {
+      setEditorError('Could not crop this image. Try again or use a smaller image.')
+    }
+  }, [handleApplyCropFromShortcut])
+
+  useEditorShortcuts(fabricRef, handleShortcutCrop)
 
   const handleFile = useCallback(
     (file: File) => {
-      if (!file.type.startsWith('image/')) return
-      const reader = new FileReader()
-      reader.onload = async () => {
-        const src = typeof reader.result === 'string' ? reader.result : ''
-        if (!src) return
-        const img = await loadHtmlImage(src)
-        loadImage({ src, width: img.naturalWidth, height: img.naturalHeight }, Boolean(image))
+      if (!isSupportedImageFile(file)) {
+        setEditorError('Choose a supported image file (PNG, JPG, JPEG, WEBP, SVG, GIF, BMP, AVIF).')
+        return
       }
-      reader.readAsDataURL(file)
+      setEditorError(null)
+      void readFileAsDataUrl(file)
+        .then(async (src) => {
+          if (!src) return
+          const img = await loadHtmlImage(src)
+          loadImage({ src, width: img.naturalWidth, height: img.naturalHeight }, Boolean(image))
+        })
+        .catch(() => {
+          setEditorError('This image could not be opened. Try another file or format.')
+        })
     },
     [image, loadImage],
   )
@@ -147,6 +173,7 @@ export function ImageEditor() {
   const handleDownload = async () => {
     if (!image || isExporting) return
     setIsExporting(true)
+    setEditorError(null)
     try {
       const dataUrl = await exportComposition({
         image,
@@ -154,6 +181,7 @@ export function ImageEditor() {
         filter,
         frame,
         shapes,
+        overlayImages,
         texts,
         textGraphics,
         format: exportFormat,
@@ -163,6 +191,8 @@ export function ImageEditor() {
       link.href = dataUrl
       link.download = `edited-image.${ext}`
       link.click()
+    } catch {
+      setEditorError('The image could not be exported. Try a smaller image or another format.')
     } finally {
       setIsExporting(false)
     }
@@ -173,7 +203,7 @@ export function ImageEditor() {
       <input
         ref={fileInputRef}
         type="file"
-        accept="image/*"
+        accept={IMAGE_FILE_ACCEPT}
         onChange={handleFileInput}
         className="hidden"
       />
@@ -187,6 +217,15 @@ export function ImageEditor() {
         onUploadClick={() => fileInputRef.current?.click()}
         onDownload={handleDownload}
       />
+
+      {editorError && (
+        <div role="alert" className="border-b border-rose-200 bg-rose-50 px-4 py-2 text-center text-sm text-rose-800 dark:border-rose-900 dark:bg-rose-950/50 dark:text-rose-200">
+          {editorError}
+          <button type="button" className="ml-3 font-semibold underline" onClick={() => setEditorError(null)}>
+            Dismiss
+          </button>
+        </div>
+      )}
 
       <div className="flex min-h-0 min-w-0 w-full flex-1 flex-col-reverse overflow-hidden md:flex-row">
         <EditorSidebar

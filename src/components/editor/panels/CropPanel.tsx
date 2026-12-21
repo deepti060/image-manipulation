@@ -30,7 +30,9 @@ import {
   straightenImageDataUrl,
 } from '@/lib/imageProcessing/transforms'
 import { useEditorStore } from '@/store/editorStore'
-import type { CropShapeType, CropTargetSize } from '@/types/editor'
+import type { CropShapeType, CropTargetSize, OverlayImageObject } from '@/types/editor'
+
+const EMPTY_OVERLAYS: OverlayImageObject[] = []
 import { RangeSlider } from '../ui/RangeSlider'
 
 function CropShapePreviewIcon({ shape }: { shape: CropShapeType }) {
@@ -136,6 +138,7 @@ export function CropPanel() {
   const texts = useEditorStore((s) => s.texts)
   const textGraphics = useEditorStore((s) => s.textGraphics)
   const shapes = useEditorStore((s) => s.shapes)
+  const overlayImages = useEditorStore((s) => s.overlayImages) ?? EMPTY_OVERLAYS
   const adjustments = useEditorStore((s) => s.adjustments)
   const isCropping = useEditorStore((s) => s.isCropping)
   const cropShape = useEditorStore((s) => s.cropShape)
@@ -157,6 +160,7 @@ export function CropPanel() {
   const [resizeHeight, setResizeHeight] = useState<number | ''>('')
   const [lockAspect, setLockAspect] = useState(false)
   const [resizeHint, setResizeHint] = useState<string | null>(null)
+  const [operationError, setOperationError] = useState<string | null>(null)
   const [showRotateFlip, setShowRotateFlip] = useState(true)
   const [showSocialSizes, setShowSocialSizes] = useState(true)
   const [busy, setBusy] = useState(false)
@@ -222,6 +226,7 @@ export function CropPanel() {
   const handleApplyCrop = async () => {
     if (!image || !cropRegion || busy) return
     setBusy(true)
+    setOperationError(null)
     try {
       const cropped = await cropImageByShape(
         image.src,
@@ -258,7 +263,16 @@ export function CropPanel() {
           width: Math.max(10, sh.width * scaleX),
           height: Math.max(10, sh.height * scaleY),
         })),
+        overlayImages: overlayImages.map((ov) => ({
+          ...ov,
+          x: (ov.x - cropRegion.x) * scaleX,
+          y: (ov.y - cropRegion.y) * scaleY,
+          width: Math.max(16, ov.width * scaleX),
+          height: Math.max(16, ov.height * scaleY),
+        })),
       })
+    } catch {
+      setOperationError('Could not crop this image. Try again or use a smaller image.')
     } finally {
       setBusy(false)
     }
@@ -374,6 +388,7 @@ export function CropPanel() {
       return
     }
     setResizeHint(null)
+    setOperationError(null)
     setIsCropping(false)
     setBusy(true)
     try {
@@ -405,7 +420,16 @@ export function CropPanel() {
           width: Math.max(10, s.width * scaleX),
           height: Math.max(10, s.height * scaleY),
         })),
+        overlayImages: overlayImages.map((ov) => ({
+          ...ov,
+          x: ov.x * scaleX,
+          y: ov.y * scaleY,
+          width: Math.max(16, ov.width * scaleX),
+          height: Math.max(16, ov.height * scaleY),
+        })),
       })
+    } catch {
+      setOperationError('Could not resize this image. Try a smaller output size.')
     } finally {
       setBusy(false)
     }
@@ -413,6 +437,7 @@ export function CropPanel() {
 
   return (
     <div className="flex flex-col gap-5">
+      {operationError && <p role="alert" className="text-xs text-rose-600 dark:text-rose-300">{operationError}</p>}
       {/* Rotate & Flip */}
       <section className="flex flex-col gap-3 rounded-xl border border-slate-200 bg-slate-50/70 p-3 dark:border-slate-800 dark:bg-slate-800/40">
         <button
