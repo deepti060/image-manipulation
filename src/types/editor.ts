@@ -190,6 +190,20 @@ export type ShapeObject = {
   strokeStyle: StrokeStyle
 }
 
+export type OverlayImageObject = {
+  id: string
+  src: string
+  label: string
+  x: number
+  y: number
+  width: number
+  height: number
+  rotation: number
+  opacity: number // 0 to 100
+  flipX?: boolean
+  flipY?: boolean
+}
+
 export type ImageState = {
   src: string
   width: number
@@ -236,6 +250,9 @@ export type CollageCellPhoto = {
   offsetX: number
   offsetY: number
   rotation: number
+  fitMode?: 'cover' | 'contain'
+  flipX?: boolean
+  flipY?: boolean
 }
 
 export type CollageState = {
@@ -257,6 +274,7 @@ export type EditorSnapshot = {
   texts: TextObject[]
   textGraphics: TextGraphicObject[]
   shapes: ShapeObject[]
+  overlayImages?: OverlayImageObject[]
   ungroupedGroupIds?: string[]
   adjustments: ImageAdjustments
   filter: FilterSettings

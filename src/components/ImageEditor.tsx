@@ -7,16 +7,20 @@ import { EditorHeader } from '@/components/editor/EditorHeader'
 import { EditorSidebar } from '@/components/editor/EditorSidebar'
 import { useDebouncePreview } from '@/hooks/useDebouncePreview'
 import { useEditorShortcuts } from '@/hooks/useEditorShortcuts'
+import { IMAGE_FILE_ACCEPT, isSupportedImageFile, readFileAsDataUrl } from '@/lib/imageFiles'
 import { cropImageByShape } from '@/lib/imageProcessing/crop'
 import { exportComposition, loadHtmlImage } from '@/lib/imageProcessing/transforms'
 import { useEditorStore } from '@/store/editorStore'
-import type { EditorTab, ExportFormat } from '@/types/editor'
+import type { EditorTab, ExportFormat, OverlayImageObject } from '@/types/editor'
+
+const EMPTY_OVERLAYS: OverlayImageObject[] = []
 
 export function ImageEditor() {
   const image = useEditorStore((s) => s.image)
   const texts = useEditorStore((s) => s.texts)
   const textGraphics = useEditorStore((s) => s.textGraphics)
   const shapes = useEditorStore((s) => s.shapes)
+  const overlayImages = useEditorStore((s) => s.overlayImages) ?? EMPTY_OVERLAYS
   const adjustments = useEditorStore((s) => s.adjustments)
   const filter = useEditorStore((s) => s.filter)
   const frame = useEditorStore((s) => s.frame)
@@ -94,6 +98,13 @@ export function ImageEditor() {
         width: Math.max(10, sh.width * scaleX),
         height: Math.max(10, sh.height * scaleY),
       })),
+      overlayImages: overlayImages.map((ov) => ({
+        ...ov,
+        x: (ov.x - cropRegion.x) * scaleX,
+        y: (ov.y - cropRegion.y) * scaleY,
+        width: Math.max(16, ov.width * scaleX),
+        height: Math.max(16, ov.height * scaleY),
+      })),
     })
   }, [
     image,
@@ -104,32 +115,37 @@ export function ImageEditor() {
     texts,
     textGraphics,
     shapes,
+    overlayImages,
     setIsCropping,
     commitState,
   ])
+
+  const handleShortcutCrop = useCallback(async () => {
+    try {
+      await handleApplyCropFromShortcut()
+    } catch {
+      setEditorError('Could not crop this image. Try again or use a smaller image.')
+    }
+  }, [handleApplyCropFromShortcut])
 
   useEditorShortcuts(fabricRef, handleShortcutCrop)
 
   const handleFile = useCallback(
     (file: File) => {
-      if (!file.type.startsWith('image/')) {
-        setEditorError('Choose a supported image file.')
+      if (!isSupportedImageFile(file)) {
+        setEditorError('Choose a supported image file (PNG, JPG, JPEG, WEBP, SVG, GIF, BMP, AVIF).')
         return
       }
       setEditorError(null)
-      const reader = new FileReader()
-      reader.onload = async () => {
-        const src = typeof reader.result === 'string' ? reader.result : ''
-        if (!src) return
-        try {
+      void readFileAsDataUrl(file)
+        .then(async (src) => {
+          if (!src) return
           const img = await loadHtmlImage(src)
           loadImage({ src, width: img.naturalWidth, height: img.naturalHeight }, Boolean(image))
-        } catch {
-          setEditorError('This image could not be opened. Try another file.')
-        }
-      }
-      reader.onerror = () => setEditorError('The image file could not be read.')
-      reader.readAsDataURL(file)
+        })
+        .catch(() => {
+          setEditorError('This image could not be opened. Try another file or format.')
+        })
     },
     [image, loadImage],
   )
@@ -165,6 +181,7 @@ export function ImageEditor() {
         filter,
         frame,
         shapes,
+        overlayImages,
         texts,
         textGraphics,
         format: exportFormat,
@@ -181,20 +198,12 @@ export function ImageEditor() {
     }
   }
 
-  const handleShortcutCrop = async () => {
-    try {
-      await handleApplyCropFromShortcut()
-    } catch {
-      setEditorError('Could not crop this image. Try again or use a smaller image.')
-    }
-  }
-
   return (
     <main className="flex h-dvh w-full max-w-full flex-col overflow-hidden overscroll-none bg-slate-50 text-slate-900 dark:bg-[#0b0d12] dark:text-slate-100">
       <input
         ref={fileInputRef}
         type="file"
-        accept="image/*"
+        accept={IMAGE_FILE_ACCEPT}
         onChange={handleFileInput}
         className="hidden"
       />

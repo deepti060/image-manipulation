@@ -2,7 +2,13 @@
 
 import {
   ArrowLeftRight,
+  ChevronLeft,
+  ChevronRight,
+  FlipHorizontal2,
   ImagePlus,
+  Maximize,
+  Minimize,
+  RotateCcw,
   RotateCw,
   Sparkles,
   Trash2,
@@ -12,15 +18,22 @@ import { useRef, useState, type ChangeEvent } from 'react'
 import {
   COLLAGE_ASPECT_RATIOS,
   COLLAGE_CATEGORIES,
-  findCollageTemplate,
   type CollageCategoryId,
   type CollageTemplateItem,
 } from '@/lib/collageLayouts'
+import { IMAGE_FILE_ACCEPT, isSupportedImageFile, readFileAsDataUrl } from '@/lib/imageFiles'
 import { renderCollageImage, resolveTemplateDefinition } from '@/lib/imageProcessing/collage'
 import { loadHtmlImage } from '@/lib/imageProcessing/transforms'
 import { useEditorStore } from '@/store/editorStore'
 import type { CollageCellPhoto, CollageState, EditorSnapshot } from '@/types/editor'
 import { RangeSlider } from '../ui/RangeSlider'
+
+export type MobileCollageDrawerTab = 'layouts' | 'spacing' | 'photos'
+
+type CollagePanelProps = {
+  mobileSection?: MobileCollageDrawerTab
+  onSelectLayoutMobile?: () => void
+}
 
 const BORDER_SWATCHES = ['#ffffff', '#0f172a', '#f1f5f9', '#fef2f2', '#ecfdf5', '#fefce8', '#0d9488']
 
@@ -44,43 +57,42 @@ const FILTER_PILLS: Array<{ id: 'all' | CollageCategoryId; label: string }> = [
   { id: 'pro', label: 'Pro' },
 ]
 
-function readFileAsDataUrl(file: File): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader()
-    reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : '')
-    reader.onerror = () => reject(new Error('Failed to read file'))
-    reader.readAsDataURL(file)
-  })
-}
-
 async function filesToCellPhotos(files: FileList | File[]): Promise<CollageCellPhoto[]> {
-  const imageFiles = Array.from(files).filter((f) => f.type.startsWith('image/'))
+  const imageFiles = Array.from(files).filter(isSupportedImageFile)
   const results = await Promise.all(
-    imageFiles.map(async (file) => {
-      const src = await readFileAsDataUrl(file)
-      if (!src) return null
-      const img = await loadHtmlImage(src)
-      return {
-        src,
-        naturalWidth: img.naturalWidth,
-        naturalHeight: img.naturalHeight,
-        scale: 1,
-        offsetX: 0,
-        offsetY: 0,
-        rotation: 0,
-      } satisfies CollageCellPhoto
+    imageFiles.map(async (file): Promise<CollageCellPhoto | null> => {
+      try {
+        const src = await readFileAsDataUrl(file)
+        if (!src) return null
+        const img = await loadHtmlImage(src)
+        return {
+          src,
+          naturalWidth: img.naturalWidth,
+          naturalHeight: img.naturalHeight,
+          scale: 1,
+          offsetX: 0,
+          offsetY: 0,
+          rotation: 0,
+          fitMode: 'cover',
+          flipX: false,
+          flipY: false,
+        } satisfies CollageCellPhoto
+      } catch {
+        return null
+      }
     }),
   )
   return results.filter((item): item is CollageCellPhoto => item !== null)
 }
 
-export function CollagePanel() {
+export function CollagePanel({ mobileSection = 'layouts', onSelectLayoutMobile }: CollagePanelProps) {
   const image = useEditorStore((s) => s.image)
   const collage = useEditorStore((s) => s.collage)
   const selectedCollageCell = useEditorStore((s) => s.selectedCollageCell)
   const texts = useEditorStore((s) => s.texts)
   const textGraphics = useEditorStore((s) => s.textGraphics)
   const shapes = useEditorStore((s) => s.shapes)
+  const overlayImages = useEditorStore((s) => s.overlayImages) ?? []
   const ungroupedGroupIds = useEditorStore((s) => s.ungroupedGroupIds)
   const adjustments = useEditorStore((s) => s.adjustments)
   const filter = useEditorStore((s) => s.filter)
@@ -97,6 +109,7 @@ export function CollagePanel() {
 
   const multiFileInputRef = useRef<HTMLInputElement | null>(null)
   const singleFileInputRef = useRef<HTMLInputElement | null>(null)
+  const filterScrollRef = useRef<HTMLDivElement | null>(null)
   const renderSeqRef = useRef(0)
   const dragSnapshotRef = useRef<EditorSnapshot | null>(null)
 
@@ -110,6 +123,7 @@ export function CollagePanel() {
       texts,
       textGraphics,
       shapes,
+      overlayImages,
       ungroupedGroupIds,
       adjustments: { ...adjustments },
       filter: { ...filter },
@@ -144,6 +158,9 @@ export function CollagePanel() {
           offsetX: 0,
           offsetY: 0,
           rotation: 0,
+          fitMode: 'cover',
+          flipX: false,
+          flipY: false,
         }
       }
       const nextCollage: CollageState = {
@@ -159,6 +176,7 @@ export function CollagePanel() {
       }
       setSelectedCollageCell(image && tpl.cells.length > 1 ? 1 : 0)
       await commitCollageUpdate(nextCollage, true)
+      onSelectLayoutMobile?.()
       return
     }
 
@@ -189,6 +207,7 @@ export function CollagePanel() {
       },
       true,
     )
+    onSelectLayoutMobile?.()
   }
 
   const ensureActiveCollage = (): CollageState => {
@@ -204,6 +223,9 @@ export function CollagePanel() {
         offsetX: 0,
         offsetY: 0,
         rotation: 0,
+        fitMode: 'cover',
+        flipX: false,
+        flipY: false,
       }
     }
     return {
@@ -292,6 +314,9 @@ export function CollagePanel() {
             offsetX: 0,
             offsetY: 0,
             rotation: 0,
+            fitMode: 'cover',
+            flipX: false,
+            flipY: false,
           } satisfies CollageCellPhoto
         }),
       )
@@ -353,6 +378,10 @@ export function CollagePanel() {
     void commitCollageUpdate({ ...collage, photos: nextPhotos }, true)
   }
 
+  const scrollFilterRow = (dir: -1 | 1) => {
+    filterScrollRef.current?.scrollBy({ left: dir * 140, behavior: 'smooth' })
+  }
+
   const selectedPhoto =
     collage && selectedCollageCell !== null ? (collage.photos[selectedCollageCell] ?? null) : null
 
@@ -366,11 +395,11 @@ export function CollagePanel() {
   const previewRadius = collage?.cornerRadius ?? 0
 
   return (
-    <div className="flex flex-col gap-4">
+    <div className="flex flex-col gap-3.5 md:gap-4">
       <input
         ref={multiFileInputRef}
         type="file"
-        accept="image/*"
+        accept={IMAGE_FILE_ACCEPT}
         multiple
         onChange={handleMultipleFiles}
         className="hidden"
@@ -378,13 +407,17 @@ export function CollagePanel() {
       <input
         ref={singleFileInputRef}
         type="file"
-        accept="image/*"
+        accept={IMAGE_FILE_ACCEPT}
         onChange={handleSingleCellFile}
         className="hidden"
       />
 
-      {/* Fotor-style Customize Sliders */}
-      <section className="flex flex-col gap-3">
+      {/* Customize Sliders (always visible on md+, shown in 'spacing' drawer tab on mobile) */}
+      <section
+        className={`${
+          mobileSection === 'spacing' ? 'flex' : 'hidden md:flex'
+        } flex-col gap-3`}
+      >
         <div className="flex items-center justify-between">
           <h3 className="text-xs font-bold tracking-tight text-slate-800 dark:text-slate-100">
             Customize
@@ -529,31 +562,265 @@ export function CollagePanel() {
         )}
       </section>
 
-      {/* Multi-Photo Upload Actions */}
-      <div className="grid grid-cols-2 gap-1.5">
-        <button
-          type="button"
-          disabled={isLoadingPhotos}
-          onClick={() => multiFileInputRef.current?.click()}
-          className="flex cursor-pointer items-center justify-center gap-1.5 rounded-lg bg-teal-600 px-2.5 py-2 text-xs font-semibold text-white shadow-xs transition hover:bg-teal-700 disabled:opacity-60"
-        >
-          <ImagePlus className="h-3.5 w-3.5 shrink-0" />
-          <span className="truncate">{isLoadingPhotos ? 'Loading...' : 'Add Photos'}</span>
-        </button>
-        <button
-          type="button"
-          disabled={isLoadingPhotos}
-          onClick={() => void handleFillSamplePhotos()}
-          className="flex cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 disabled:opacity-60 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
-        >
-          <Sparkles className="h-3.5 w-3.5 shrink-0 text-teal-600 dark:text-teal-400" />
-          <span className="truncate">Auto-Fill</span>
-        </button>
+      {/* Photo Actions & Selected Cell Adjuster (placed right above Layouts on desktop so never buried!) */}
+      <div
+        className={`${
+          mobileSection === 'photos' ? 'flex' : 'hidden md:flex'
+        } flex-col gap-2.5`}
+      >
+        <div className="grid grid-cols-2 gap-1.5">
+          <button
+            type="button"
+            disabled={isLoadingPhotos}
+            onClick={() => multiFileInputRef.current?.click()}
+            className="flex cursor-pointer items-center justify-center gap-1.5 rounded-lg bg-teal-600 px-2.5 py-2 text-xs font-semibold text-white shadow-xs transition hover:bg-teal-700 disabled:opacity-60"
+          >
+            <ImagePlus className="h-3.5 w-3.5 shrink-0" />
+            <span className="truncate">{isLoadingPhotos ? 'Loading...' : 'Add Photos'}</span>
+          </button>
+          <button
+            type="button"
+            disabled={isLoadingPhotos}
+            onClick={() => void handleFillSamplePhotos()}
+            className="flex cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 disabled:opacity-60 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+          >
+            <Sparkles className="h-3.5 w-3.5 shrink-0 text-teal-600 dark:text-teal-400" />
+            <span className="truncate">Auto-Fill</span>
+          </button>
+        </div>
+
+        {collage && resolved && cellCount > 0 && (
+          <section className="flex flex-col gap-2.5 rounded-xl border border-slate-200/90 bg-slate-50/70 p-2.5 dark:border-slate-800 dark:bg-slate-900/50">
+            <div className="flex items-center justify-between">
+              <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                Cells ({Object.keys(collage.photos).length}/{cellCount})
+              </span>
+              {swapSourceCell !== null ? (
+                <button
+                  type="button"
+                  onClick={() => setSwapSourceCell(null)}
+                  className="cursor-pointer text-[11px] font-semibold text-amber-600 hover:underline dark:text-amber-400"
+                >
+                  Cancel Swap
+                </button>
+              ) : (
+                <span className="text-[10px] text-slate-400">Drag cell to pan • Scroll to zoom</span>
+              )}
+            </div>
+
+            {swapSourceCell !== null && (
+              <div className="rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-[11px] font-medium text-amber-800 dark:border-amber-700/60 dark:bg-amber-950/40 dark:text-amber-300">
+                Tap any cell below to swap with Cell {swapSourceCell + 1}
+              </div>
+            )}
+
+            <div className="grid grid-cols-5 gap-1.5 md:grid-cols-4">
+              {resolved.cells.map((_, idx) => {
+                const photo = collage.photos[idx]
+                const isSelected = selectedCollageCell === idx
+                const isSwapOrigin = swapSourceCell === idx
+                return (
+                  <button
+                    key={idx}
+                    type="button"
+                    onClick={() => handleCellClick(idx)}
+                    title={photo ? `Cell ${idx + 1}` : `Upload photo to Cell ${idx + 1}`}
+                    className={`group relative aspect-square cursor-pointer overflow-hidden rounded-lg border transition ${
+                      isSwapOrigin
+                        ? 'border-amber-500 ring-2 ring-amber-400/70'
+                        : isSelected
+                          ? 'border-teal-500 ring-2 ring-teal-500/40'
+                          : 'border-slate-200 bg-white hover:border-teal-400 dark:border-slate-700 dark:bg-slate-800'
+                    }`}
+                  >
+                    {photo ? (
+                      <img
+                        src={photo.src}
+                        alt={`Cell ${idx + 1}`}
+                        className="h-full w-full object-cover"
+                      />
+                    ) : (
+                      <div className="flex h-full w-full flex-col items-center justify-center gap-0.5 text-slate-400 group-hover:text-teal-600 dark:group-hover:text-teal-400">
+                        <Upload className="h-3.5 w-3.5" />
+                        <span className="text-[9px] font-semibold">{idx + 1}</span>
+                      </div>
+                    )}
+                    <span className="pointer-events-none absolute bottom-0.5 left-0.5 rounded bg-slate-950/65 px-1 text-[9px] font-bold text-white">
+                      {idx + 1}
+                    </span>
+                  </button>
+                )
+              })}
+            </div>
+
+            {selectedCollageCell !== null && (
+              <div className="flex flex-col gap-2 border-t border-slate-200/80 pt-2 dark:border-slate-800">
+                <div className="flex flex-wrap items-center justify-between gap-1.5">
+                  <span className="text-[11px] font-semibold text-slate-700 dark:text-slate-200">
+                    Cell {selectedCollageCell + 1}
+                  </span>
+                  <div className="flex flex-wrap items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setTargetSingleCell(selectedCollageCell)
+                        singleFileInputRef.current?.click()
+                      }}
+                      className="flex h-6 cursor-pointer items-center gap-1 rounded border border-slate-200 bg-white px-2 text-[10px] font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                    >
+                      <Upload className="h-3 w-3" />
+                      <span>{selectedPhoto ? 'Replace' : 'Upload'}</span>
+                    </button>
+                    {selectedPhoto && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            updateSelectedCellPhoto(
+                              (p) => ({
+                                ...p,
+                                fitMode: p.fitMode === 'contain' ? 'cover' : 'contain',
+                                scale: 1,
+                                offsetX: 0,
+                                offsetY: 0,
+                              }),
+                              true,
+                            )
+                          }
+                          title={
+                            selectedPhoto.fitMode === 'contain'
+                              ? 'Fill frame (cover)'
+                              : 'Fit full image (contain)'
+                          }
+                          className="flex h-6 cursor-pointer items-center gap-1 rounded border border-slate-200 bg-white px-1.5 text-[10px] font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                        >
+                          {selectedPhoto.fitMode === 'contain' ? (
+                            <>
+                              <Maximize className="h-3 w-3" />
+                              <span>Fill</span>
+                            </>
+                          ) : (
+                            <>
+                              <Minimize className="h-3 w-3" />
+                              <span>Fit</span>
+                            </>
+                          )}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            updateSelectedCellPhoto(
+                              (p) => ({ ...p, rotation: (p.rotation + 90) % 360 }),
+                              true,
+                            )
+                          }
+                          title="Rotate 90°"
+                          aria-label="Rotate cell photo 90 degrees"
+                          className="flex h-6 w-6 cursor-pointer items-center justify-center rounded border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                        >
+                          <RotateCw className="h-3 w-3" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            updateSelectedCellPhoto((p) => ({ ...p, flipX: !p.flipX }), true)
+                          }
+                          title="Flip horizontal"
+                          aria-label="Flip cell photo horizontal"
+                          className="flex h-6 w-6 cursor-pointer items-center justify-center rounded border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                        >
+                          <FlipHorizontal2 className="h-3 w-3" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            updateSelectedCellPhoto(
+                              (p) => ({
+                                ...p,
+                                scale: 1,
+                                offsetX: 0,
+                                offsetY: 0,
+                                rotation: 0,
+                                flipX: false,
+                                flipY: false,
+                              }),
+                              true,
+                            )
+                          }
+                          title="Reset photo"
+                          aria-label="Reset cell photo"
+                          className="flex h-6 w-6 cursor-pointer items-center justify-center rounded border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                        >
+                          <RotateCcw className="h-3 w-3" />
+                        </button>
+                        {cellCount > 1 && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setSwapSourceCell((prev) =>
+                                prev === selectedCollageCell ? null : selectedCollageCell,
+                              )
+                            }
+                            title="Swap with another cell"
+                            aria-label="Swap cell photo"
+                            className={`flex h-6 w-6 cursor-pointer items-center justify-center rounded border transition ${
+                              swapSourceCell === selectedCollageCell
+                                ? 'border-amber-500 bg-amber-50 text-amber-600'
+                                : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200'
+                            }`}
+                          >
+                            <ArrowLeftRight className="h-3 w-3" />
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={removeSelectedCellPhoto}
+                          title="Remove photo"
+                          aria-label="Remove cell photo"
+                          className="flex h-6 w-6 cursor-pointer items-center justify-center rounded border border-red-200 bg-red-50 text-red-600 hover:bg-red-100 dark:border-red-900/50 dark:bg-red-950/40 dark:text-red-400"
+                        >
+                          <Trash2 className="h-3 w-3" />
+                        </button>
+                      </>
+                    )}
+                  </div>
+                </div>
+
+                {selectedPhoto && (
+                  <RangeSlider
+                    id="collage-cell-zoom"
+                    label="Cell Zoom"
+                    min={selectedPhoto.fitMode === 'contain' ? 50 : 100}
+                    max={300}
+                    value={Math.round(selectedPhoto.scale * 100)}
+                    defaultValue={100}
+                    unit="%"
+                    onInteractionStart={startSnapshot}
+                    onInteractionEnd={endSnapshot}
+                    onChange={(val) =>
+                      updateSelectedCellPhoto((p) => ({ ...p, scale: val / 100 }), false)
+                    }
+                    onReset={() =>
+                      updateSelectedCellPhoto(
+                        (p) => ({ ...p, scale: 1, offsetX: 0, offsetY: 0 }),
+                        true,
+                      )
+                    }
+                  />
+                )}
+              </div>
+            )}
+          </section>
+        )}
       </div>
 
-      {/* Fotor-style Layouts Section */}
-      <section className="flex flex-col gap-2.5">
-        <div className="flex items-center justify-between">
+      {/* Fotor-style Layouts Drawer Section (4-col on mobile drawer, 3-col on desktop sidebar) */}
+      <section
+        className={`${
+          mobileSection === 'layouts' ? 'flex' : 'hidden md:flex'
+        } flex-col gap-2.5`}
+      >
+        <div className="hidden items-center justify-between md:flex">
           <h3 className="text-xs font-bold tracking-tight text-slate-800 dark:text-slate-100">
             Layouts
           </h3>
@@ -562,29 +829,50 @@ export function CollagePanel() {
           </span>
         </div>
 
-        {/* Cell-Count & Category Filter Pills */}
-        <div className="editor-scrollbar flex items-center gap-1 overflow-x-auto pb-1.5">
-          {FILTER_PILLS.map((pill) => {
-            const isActive = activeFilter === pill.id
-            return (
-              <button
-                key={pill.id}
-                type="button"
-                onClick={() => setActiveFilter(pill.id)}
-                className={`h-6 shrink-0 cursor-pointer rounded-full px-2.5 text-[11px] font-semibold transition ${
-                  isActive
-                    ? 'bg-teal-600 text-white shadow-xs'
-                    : 'bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700'
-                }`}
-              >
-                {pill.label}
-              </button>
-            )
-          })}
+        {/* Scrollable Pill Filter Row with < > Arrows (Fotor style) */}
+        <div className="flex items-center gap-1">
+          <button
+            type="button"
+            onClick={() => scrollFilterRow(-1)}
+            aria-label="Scroll layouts left"
+            className="flex h-6 w-5 shrink-0 cursor-pointer items-center justify-center rounded-md text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
+          >
+            <ChevronLeft className="h-3.5 w-3.5" />
+          </button>
+          <div
+            ref={filterScrollRef}
+            className="no-scrollbar flex flex-1 items-center gap-1 overflow-x-auto"
+          >
+            {FILTER_PILLS.map((pill) => {
+              const isActive = activeFilter === pill.id
+              return (
+                <button
+                  key={pill.id}
+                  type="button"
+                  onClick={() => setActiveFilter(pill.id)}
+                  className={`h-6 shrink-0 cursor-pointer rounded-full px-2.5 text-[11px] font-semibold transition ${
+                    isActive
+                      ? 'bg-teal-600 text-white shadow-xs'
+                      : 'text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800'
+                  }`}
+                >
+                  {pill.label}
+                </button>
+              )
+            })}
+          </div>
+          <button
+            type="button"
+            onClick={() => scrollFilterRow(1)}
+            aria-label="Scroll layouts right"
+            className="flex h-6 w-5 shrink-0 cursor-pointer items-center justify-center rounded-md text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
+          >
+            <ChevronRight className="h-3.5 w-3.5" />
+          </button>
         </div>
 
-        {/* 3-Column Wireframe Layout Grid */}
-        <div className="grid grid-cols-3 gap-2">
+        {/* Crisp Wireframe Layout Grid (4 columns on mobile drawer like Fotor, 3 columns on desktop) */}
+        <div className="grid grid-cols-4 gap-2 md:grid-cols-3">
           {visibleLayouts.map((tpl) => {
             const isActive = collage?.templateId === tpl.id && !collage?.activeStaticTemplateId
             return (
@@ -594,10 +882,10 @@ export function CollagePanel() {
                 title={`${tpl.label} (${tpl.cells.length} cells)`}
                 aria-label={`Use ${tpl.label} layout`}
                 onClick={() => void handleSelectTemplate(tpl)}
-                className={`group relative flex aspect-square cursor-pointer items-center justify-center overflow-hidden rounded-lg border p-2 transition ${
+                className={`group relative flex aspect-square cursor-pointer items-center justify-center overflow-hidden rounded-lg border p-1.5 transition md:p-2 ${
                   isActive
                     ? 'border-teal-500 bg-teal-50/70 ring-2 ring-teal-500/40 dark:bg-teal-500/15'
-                    : 'border-slate-200 bg-slate-50/90 hover:border-teal-400 hover:bg-white dark:border-slate-700/80 dark:bg-[#1e222e] dark:hover:bg-[#252a38]'
+                    : 'border-slate-200 bg-slate-50/80 hover:border-teal-400 hover:bg-white dark:border-slate-700/80 dark:bg-[#1e222e] dark:hover:bg-[#252a38]'
                 }`}
               >
                 <img
@@ -606,7 +894,7 @@ export function CollagePanel() {
                   loading="lazy"
                   className="h-full w-full object-contain transition-transform duration-150 group-hover:scale-105"
                 />
-                <span className="pointer-events-none absolute right-1 bottom-1 rounded bg-slate-900/70 px-1 text-[9px] font-bold text-white">
+                <span className="pointer-events-none absolute right-0.5 bottom-0.5 rounded bg-slate-900/65 px-1 text-[8px] font-bold text-white md:right-1 md:bottom-1 md:text-[9px]">
                   {tpl.cells.length}
                 </span>
               </button>
@@ -614,165 +902,6 @@ export function CollagePanel() {
           })}
         </div>
       </section>
-
-      {/* Active Cell Slots & Photo Controls */}
-      {collage && resolved && cellCount > 0 && (
-        <section className="flex flex-col gap-2.5 rounded-xl border border-slate-200/90 bg-slate-50/70 p-2.5 dark:border-slate-800 dark:bg-slate-900/50">
-          <div className="flex items-center justify-between">
-            <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-              Cells ({Object.keys(collage.photos).length}/{cellCount})
-            </span>
-            {swapSourceCell !== null ? (
-              <button
-                type="button"
-                onClick={() => setSwapSourceCell(null)}
-                className="cursor-pointer text-[11px] font-semibold text-amber-600 hover:underline dark:text-amber-400"
-              >
-                Cancel Swap
-              </button>
-            ) : (
-              <span className="text-[10px] text-slate-400">Drag cell on canvas to pan</span>
-            )}
-          </div>
-
-          {swapSourceCell !== null && (
-            <div className="rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-[11px] font-medium text-amber-800 dark:border-amber-700/60 dark:bg-amber-950/40 dark:text-amber-300">
-              Click any cell below to swap with Cell {swapSourceCell + 1}
-            </div>
-          )}
-
-          <div className="grid grid-cols-4 gap-1.5">
-            {resolved.cells.map((_, idx) => {
-              const photo = collage.photos[idx]
-              const isSelected = selectedCollageCell === idx
-              const isSwapOrigin = swapSourceCell === idx
-              return (
-                <button
-                  key={idx}
-                  type="button"
-                  onClick={() => handleCellClick(idx)}
-                  title={photo ? `Cell ${idx + 1}` : `Upload photo to Cell ${idx + 1}`}
-                  className={`group relative aspect-square cursor-pointer overflow-hidden rounded-lg border transition ${
-                    isSwapOrigin
-                      ? 'border-amber-500 ring-2 ring-amber-400/70'
-                      : isSelected
-                        ? 'border-teal-500 ring-2 ring-teal-500/40'
-                        : 'border-slate-200 bg-white hover:border-teal-400 dark:border-slate-700 dark:bg-slate-800'
-                  }`}
-                >
-                  {photo ? (
-                    <img
-                      src={photo.src}
-                      alt={`Cell ${idx + 1}`}
-                      className="h-full w-full object-cover"
-                    />
-                  ) : (
-                    <div className="flex h-full w-full flex-col items-center justify-center gap-0.5 text-slate-400 group-hover:text-teal-600 dark:group-hover:text-teal-400">
-                      <Upload className="h-3.5 w-3.5" />
-                      <span className="text-[9px] font-semibold">{idx + 1}</span>
-                    </div>
-                  )}
-                  <span className="pointer-events-none absolute bottom-0.5 left-0.5 rounded bg-slate-950/65 px-1 text-[9px] font-bold text-white">
-                    {idx + 1}
-                  </span>
-                </button>
-              )
-            })}
-          </div>
-
-          {selectedCollageCell !== null && (
-            <div className="flex flex-col gap-2.5 border-t border-slate-200/80 pt-2.5 dark:border-slate-800">
-              <div className="flex items-center justify-between">
-                <span className="text-[11px] font-semibold text-slate-700 dark:text-slate-200">
-                  Cell {selectedCollageCell + 1}
-                </span>
-                <div className="flex items-center gap-1">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setTargetSingleCell(selectedCollageCell)
-                      singleFileInputRef.current?.click()
-                    }}
-                    className="flex h-6 cursor-pointer items-center gap-1 rounded border border-slate-200 bg-white px-2 text-[10px] font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
-                  >
-                    <Upload className="h-3 w-3" />
-                    <span>{selectedPhoto ? 'Replace' : 'Upload'}</span>
-                  </button>
-                  {selectedPhoto && (
-                    <>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          updateSelectedCellPhoto(
-                            (p) => ({ ...p, rotation: (p.rotation + 90) % 360 }),
-                            true,
-                          )
-                        }
-                        title="Rotate 90°"
-                        aria-label="Rotate cell photo 90 degrees"
-                        className="flex h-6 w-6 cursor-pointer items-center justify-center rounded border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
-                      >
-                        <RotateCw className="h-3 w-3" />
-                      </button>
-                      {cellCount > 1 && (
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setSwapSourceCell((prev) =>
-                              prev === selectedCollageCell ? null : selectedCollageCell,
-                            )
-                          }
-                          title="Swap with another cell"
-                          aria-label="Swap cell photo"
-                          className={`flex h-6 w-6 cursor-pointer items-center justify-center rounded border transition ${
-                            swapSourceCell === selectedCollageCell
-                              ? 'border-amber-500 bg-amber-50 text-amber-600'
-                              : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200'
-                          }`}
-                        >
-                          <ArrowLeftRight className="h-3 w-3" />
-                        </button>
-                      )}
-                      <button
-                        type="button"
-                        onClick={removeSelectedCellPhoto}
-                        title="Remove photo"
-                        aria-label="Remove cell photo"
-                        className="flex h-6 w-6 cursor-pointer items-center justify-center rounded border border-red-200 bg-red-50 text-red-600 hover:bg-red-100 dark:border-red-900/50 dark:bg-red-950/40 dark:text-red-400"
-                      >
-                        <Trash2 className="h-3 w-3" />
-                      </button>
-                    </>
-                  )}
-                </div>
-              </div>
-
-              {selectedPhoto && (
-                <RangeSlider
-                  id="collage-cell-zoom"
-                  label="Cell Zoom"
-                  min={100}
-                  max={300}
-                  value={Math.round(selectedPhoto.scale * 100)}
-                  defaultValue={100}
-                  unit="%"
-                  onInteractionStart={startSnapshot}
-                  onInteractionEnd={endSnapshot}
-                  onChange={(val) =>
-                    updateSelectedCellPhoto((p) => ({ ...p, scale: val / 100 }), false)
-                  }
-                  onReset={() =>
-                    updateSelectedCellPhoto(
-                      (p) => ({ ...p, scale: 1, offsetX: 0, offsetY: 0 }),
-                      true,
-                    )
-                  }
-                />
-              )}
-            </div>
-          )}
-        </section>
-      )}
     </div>
   )
 }

@@ -18,6 +18,7 @@ import {
   type ImageState,
   type MosaicBrushMode,
   type MosaicPattern,
+  type OverlayImageObject,
   type ShapeObject,
   type ShapeType,
   type StrokeStyle,
@@ -41,6 +42,7 @@ export type {
   ImageState,
   MosaicBrushMode,
   MosaicPattern,
+  OverlayImageObject,
   ShapeObject,
   ShapeType,
   StrokeStyle,
@@ -57,7 +59,9 @@ type EditorStore = {
   texts: TextObject[]
   textGraphics: TextGraphicObject[]
   shapes: ShapeObject[]
+  overlayImages: OverlayImageObject[]
   ungroupedGroupIds: string[]
+  templatePhotoEditMode: boolean
   textDraft: TextDraftSettings
   adjustments: ImageAdjustments
   filter: FilterSettings
@@ -104,6 +108,7 @@ type EditorStore = {
     recordHistory?: boolean,
   ) => void
   setSelectedCollageCell: (cellIndex: number | null) => void
+  setTemplatePhotoEditMode: (active: boolean) => void
   commitState: (next: Partial<EditorSnapshot>) => void
   pushHistorySnapshot: (snapshot: EditorSnapshot) => void
 
@@ -151,6 +156,13 @@ type EditorStore = {
   setTextDraft: (updates: Partial<TextDraftSettings>) => void
   addShape: (shape: ShapeObject) => void
   updateShape: (id: string, updates: Partial<ShapeObject>, recordHistory?: boolean) => void
+  addOverlayImage: (item: OverlayImageObject) => void
+  updateOverlayImage: (
+    id: string,
+    updates: Partial<OverlayImageObject>,
+    recordHistory?: boolean,
+  ) => void
+  moveOverlayImageLayer: (id: string, direction: 'up' | 'down') => void
   deleteSelected: (id: string) => void
   undo: () => void
   redo: () => void
@@ -163,6 +175,7 @@ function makeSnapshot(state: EditorStore): EditorSnapshot {
     texts: state.texts,
     textGraphics: state.textGraphics,
     shapes: state.shapes,
+    overlayImages: state.overlayImages ?? [],
     ungroupedGroupIds: state.ungroupedGroupIds,
     adjustments: { ...state.adjustments },
     filter: { ...state.filter },
@@ -177,7 +190,9 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
   texts: [],
   textGraphics: [],
   shapes: [],
+  overlayImages: [],
   ungroupedGroupIds: [],
+  templatePhotoEditMode: false,
   textDraft: { ...DEFAULT_TEXT_DRAFT, shadow: { ...DEFAULT_TEXT_DRAFT.shadow } },
   adjustments: { ...DEFAULT_ADJUSTMENTS },
   filter: { ...DEFAULT_FILTER },
@@ -214,6 +229,7 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
       isCropping: activeTab === 'crop' ? state.isCropping : false,
       isMosaicMode: activeTab === 'adjust' ? state.isMosaicMode : false,
       mosaicHasStrokes: activeTab === 'adjust' ? state.mosaicHasStrokes : false,
+      templatePhotoEditMode: activeTab === 'templates' ? state.templatePhotoEditMode : false,
     })),
 
   setSelectedId: (selectedId) => set({ selectedId }),
@@ -235,7 +251,9 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
         texts: [],
         textGraphics: [],
         shapes: [],
+        overlayImages: [],
         ungroupedGroupIds: [],
+        templatePhotoEditMode: false,
         adjustments: { ...DEFAULT_ADJUSTMENTS },
         filter: { ...DEFAULT_FILTER },
         frame: { ...DEFAULT_FRAME },
@@ -281,6 +299,8 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
 
   setSelectedCollageCell: (selectedCollageCell) => set({ selectedCollageCell }),
 
+  setTemplatePhotoEditMode: (templatePhotoEditMode) => set({ templatePhotoEditMode }),
+
   commitState: (next) =>
     set((state) => ({
       image: next.image !== undefined ? next.image : state.image,
@@ -288,6 +308,9 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
       texts: next.texts !== undefined ? next.texts : state.texts,
       textGraphics: next.textGraphics !== undefined ? next.textGraphics : state.textGraphics,
       shapes: next.shapes !== undefined ? next.shapes : state.shapes,
+      overlayImages: next.overlayImages !== undefined ? next.overlayImages : state.overlayImages,
+      ungroupedGroupIds:
+        next.ungroupedGroupIds !== undefined ? next.ungroupedGroupIds : state.ungroupedGroupIds,
       adjustments: next.adjustments !== undefined ? next.adjustments : state.adjustments,
       filter: next.filter !== undefined ? next.filter : state.filter,
       frame: next.frame !== undefined ? next.frame : state.frame,
@@ -552,8 +575,51 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
       }
     }),
 
+  addOverlayImage: (item) =>
+    set((state) => ({
+      overlayImages: [...(state.overlayImages ?? []), item],
+      selectedId: item.id,
+      isCropping: false,
+      templatePhotoEditMode: false,
+      history: [...state.history.slice(-29), makeSnapshot(state)],
+      future: [],
+    })),
+
+  updateOverlayImage: (id, updates, recordHistory = true) =>
+    set((state) => {
+      const currentOverlays = state.overlayImages ?? []
+      if (!currentOverlays.some((item) => item.id === id)) return state
+      const nextOverlays = currentOverlays.map((item) =>
+        item.id === id ? { ...item, ...updates } : item,
+      )
+      if (!recordHistory) return { overlayImages: nextOverlays }
+      return {
+        overlayImages: nextOverlays,
+        history: [...state.history.slice(-29), makeSnapshot(state)],
+        future: [],
+      }
+    }),
+
+  moveOverlayImageLayer: (id, direction) =>
+    set((state) => {
+      const currentOverlays = state.overlayImages ?? []
+      const idx = currentOverlays.findIndex((item) => item.id === id)
+      if (idx === -1) return state
+      const targetIdx = direction === 'up' ? idx + 1 : idx - 1
+      if (targetIdx < 0 || targetIdx >= currentOverlays.length) return state
+      const nextOverlays = [...currentOverlays]
+      const [moved] = nextOverlays.splice(idx, 1)
+      nextOverlays.splice(targetIdx, 0, moved)
+      return {
+        overlayImages: nextOverlays,
+        history: [...state.history.slice(-29), makeSnapshot(state)],
+        future: [],
+      }
+    }),
+
   deleteSelected: (id) =>
     set((state) => {
+      const currentOverlays = state.overlayImages ?? []
       const isGroup =
         state.texts.some((t) => t.groupId === id) ||
         state.textGraphics.some((g) => g.groupId === id)
@@ -564,10 +630,12 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
         ? state.textGraphics.filter((item) => item.groupId !== id)
         : state.textGraphics.filter((item) => item.id !== id)
       const nextShapes = state.shapes.filter((item) => item.id !== id)
+      const nextOverlays = currentOverlays.filter((item) => item.id !== id)
       if (
         nextTexts.length === state.texts.length &&
         nextGraphics.length === state.textGraphics.length &&
-        nextShapes.length === state.shapes.length
+        nextShapes.length === state.shapes.length &&
+        nextOverlays.length === currentOverlays.length
       ) {
         return state
       }
@@ -575,6 +643,7 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
         texts: nextTexts,
         textGraphics: nextGraphics,
         shapes: nextShapes,
+        overlayImages: nextOverlays,
         ungroupedGroupIds: isGroup
           ? state.ungroupedGroupIds.filter((g) => g !== id)
           : state.ungroupedGroupIds,
@@ -595,6 +664,7 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
       texts: previous.texts,
       textGraphics: previous.textGraphics,
       shapes: previous.shapes,
+      overlayImages: previous.overlayImages ?? [],
       ungroupedGroupIds: previous.ungroupedGroupIds ?? [],
       adjustments: previous.adjustments,
       filter: previous.filter,
@@ -621,6 +691,7 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
       texts: next.texts,
       textGraphics: next.textGraphics,
       shapes: next.shapes,
+      overlayImages: next.overlayImages ?? [],
       ungroupedGroupIds: next.ungroupedGroupIds ?? [],
       adjustments: next.adjustments,
       filter: next.filter,

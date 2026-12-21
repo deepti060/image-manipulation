@@ -141,9 +141,28 @@ export function resolveCollageCellGeometry(
     }
   }
 
-  // Non-rect or framed/overlapping cell: map contentBox -> [marginPx .. width-marginPx]
-  const sx = innerW / contentBox.width
-  const sy = innerH / contentBox.height
+  // Non-rect or framed/overlapping cell:
+  // Static templates map 0..100 directly to the template canvas.
+  // Non-static collage shapes preserve uniform aspect ratio and center cleanly inside margins.
+  let sx: number
+  let sy: number
+  let offsetX: number
+  let offsetY: number
+
+  if (isStaticTemplate) {
+    sx = innerW / contentBox.width
+    sy = innerH / contentBox.height
+    offsetX = marginPx - contentBox.minX * sx
+    offsetY = marginPx - contentBox.minY * sy
+  } else {
+    const uniformScale = Math.min(innerW / contentBox.width, innerH / contentBox.height)
+    sx = uniformScale
+    sy = uniformScale
+    const scaledW = contentBox.width * uniformScale
+    const scaledH = contentBox.height * uniformScale
+    offsetX = marginPx + (innerW - scaledW) / 2 - contentBox.minX * uniformScale
+    offsetY = marginPx + (innerH - scaledH) / 2 - contentBox.minY * uniformScale
+  }
 
   const rawD =
     cell.rect && collage.cornerRadius > 0
@@ -161,14 +180,11 @@ export function resolveCollageCellGeometry(
 
   const rawPath = new Path2D(rawD)
   const pixelPath2D = new Path2D()
-  const pixelMatrix = new DOMMatrix()
-    .translate(marginPx, marginPx)
-    .scale(sx, sy)
-    .translate(-contentBox.minX, -contentBox.minY)
+  const pixelMatrix = new DOMMatrix().translate(offsetX, offsetY).scale(sx, sy)
   pixelPath2D.addPath(rawPath, pixelMatrix)
 
-  const px = marginPx + (cell.bbox.x - contentBox.minX) * sx
-  const py = marginPx + (cell.bbox.y - contentBox.minY) * sy
+  const px = offsetX + cell.bbox.x * sx
+  const py = offsetY + cell.bbox.y * sy
   const pw = Math.max(4, cell.bbox.width * sx)
   const ph = Math.max(4, cell.bbox.height * sy)
 
@@ -180,8 +196,8 @@ export function resolveCollageCellGeometry(
   // Transform SVG path string coordinates for overlay (in 0..100 canvas coordinates)
   const normScaleX = (sx / width) * 100
   const normScaleY = (sy / height) * 100
-  const normOffX = (marginPx / width) * 100 - contentBox.minX * normScaleX
-  const normOffY = (marginPx / height) * 100 - contentBox.minY * normScaleY
+  const normOffX = (offsetX / width) * 100
+  const normOffY = (offsetY / height) * 100
 
   const overlayPathD = transformSvgPathForOverlay(rawD, normScaleX, normScaleY, normOffX, normOffY)
 
@@ -257,16 +273,25 @@ export function computeCellCoverDrawMetrics(
   const effW = swapped ? photo.naturalHeight : photo.naturalWidth
   const effH = swapped ? photo.naturalWidth : photo.naturalHeight
 
-  const baseScale = Math.max(bw / Math.max(1, effW), bh / Math.max(1, effH))
-  const totalScale = baseScale * Math.max(1, Math.min(4, photo.scale))
+  const baseScale =
+    photo.fitMode === 'contain'
+      ? Math.min(bw / Math.max(1, effW), bh / Math.max(1, effH))
+      : Math.max(bw / Math.max(1, effW), bh / Math.max(1, effH))
+  const totalScale = baseScale * Math.max(0.5, Math.min(4, photo.scale))
 
   const drawW = photo.naturalWidth * totalScale
   const drawH = photo.naturalHeight * totalScale
   const effDrawW = effW * totalScale
   const effDrawH = effH * totalScale
 
-  const maxPanX = Math.max(0, (effDrawW - bw) / 2)
-  const maxPanY = Math.max(0, (effDrawH - bh) / 2)
+  const maxPanX =
+    photo.fitMode === 'contain'
+      ? Math.max(0, Math.abs(effDrawW - bw) / 2)
+      : Math.max(0, (effDrawW - bw) / 2)
+  const maxPanY =
+    photo.fitMode === 'contain'
+      ? Math.max(0, Math.abs(effDrawH - bh) / 2)
+      : Math.max(0, (effDrawH - bh) / 2)
 
   const clampedX = Math.max(-1, Math.min(1, photo.offsetX))
   const clampedY = Math.max(-1, Math.min(1, photo.offsetY))
@@ -416,16 +441,23 @@ export async function renderCollageImage(collage: CollageState): Promise<ImageSt
     ctx.clip(geom.pixelPath2D)
 
     if (photo && imgEl) {
+      if (photo.fitMode === 'contain') {
+        ctx.fillStyle = '#f8fafc'
+        ctx.fillRect(0, 0, collage.width, collage.height)
+      }
       const { cx, cy, drawW, drawH } = computeCellCoverDrawMetrics(geom.pixelBBox, photo)
       ctx.translate(cx, cy)
       if (photo.rotation) {
         ctx.rotate((photo.rotation * Math.PI) / 180)
       }
+      if (photo.flipX || photo.flipY) {
+        ctx.scale(photo.flipX ? -1 : 1, photo.flipY ? -1 : 1)
+      }
       ctx.imageSmoothingEnabled = true
       ctx.imageSmoothingQuality = 'high'
       ctx.drawImage(imgEl, -drawW / 2, -drawH / 2, drawW, drawH)
     } else {
-      ctx.fillStyle = '#ffffff'
+      ctx.fillStyle = '#f8fafc'
       ctx.fillRect(0, 0, collage.width, collage.height)
     }
 
@@ -433,20 +465,18 @@ export async function renderCollageImage(collage: CollageState): Promise<ImageSt
 
     // Border / spacing stroke
     if (!geom.isInsetRect) {
-      if (spacingPx > 0 || (strokeMode === 'framed' && (cell.zIndex ?? 0) > 0)) {
-        const strokeW =
-          strokeMode === 'framed' && (cell.zIndex ?? 0) > 0
-            ? Math.max(8, spacingPx * 1.4)
-            : spacingPx
-        if (strokeW > 0) {
-          ctx.save()
-          ctx.strokeStyle = collage.borderColor || '#ffffff'
-          ctx.lineWidth = strokeW
-          ctx.lineJoin = 'round'
-          ctx.lineCap = 'round'
-          ctx.stroke(geom.pixelPath2D)
-          ctx.restore()
-        }
+      const strokeW =
+        strokeMode === 'framed' && (cell.zIndex ?? 0) > 0
+          ? Math.max(6, spacingPx * 1.2)
+          : spacingPx
+      if (strokeW > 0) {
+        ctx.save()
+        ctx.strokeStyle = collage.borderColor || '#ffffff'
+        ctx.lineWidth = strokeW
+        ctx.lineJoin = 'round'
+        ctx.lineCap = 'round'
+        ctx.stroke(geom.pixelPath2D)
+        ctx.restore()
       }
     }
   })

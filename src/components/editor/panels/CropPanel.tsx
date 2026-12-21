@@ -30,7 +30,9 @@ import {
   straightenImageDataUrl,
 } from '@/lib/imageProcessing/transforms'
 import { useEditorStore } from '@/store/editorStore'
-import type { CropShapeType, CropTargetSize } from '@/types/editor'
+import type { CropShapeType, CropTargetSize, OverlayImageObject } from '@/types/editor'
+
+const EMPTY_OVERLAYS: OverlayImageObject[] = []
 import { RangeSlider } from '../ui/RangeSlider'
 
 function CropShapePreviewIcon({ shape }: { shape: CropShapeType }) {
@@ -136,6 +138,7 @@ export function CropPanel() {
   const texts = useEditorStore((s) => s.texts)
   const textGraphics = useEditorStore((s) => s.textGraphics)
   const shapes = useEditorStore((s) => s.shapes)
+  const overlayImages = useEditorStore((s) => s.overlayImages) ?? EMPTY_OVERLAYS
   const adjustments = useEditorStore((s) => s.adjustments)
   const isCropping = useEditorStore((s) => s.isCropping)
   const cropShape = useEditorStore((s) => s.cropShape)
@@ -259,6 +262,13 @@ export function CropPanel() {
           y: (sh.y - cropRegion.y) * scaleY,
           width: Math.max(10, sh.width * scaleX),
           height: Math.max(10, sh.height * scaleY),
+        })),
+        overlayImages: overlayImages.map((ov) => ({
+          ...ov,
+          x: (ov.x - cropRegion.x) * scaleX,
+          y: (ov.y - cropRegion.y) * scaleY,
+          width: Math.max(16, ov.width * scaleX),
+          height: Math.max(16, ov.height * scaleY),
         })),
       })
     } catch {
@@ -409,6 +419,13 @@ export function CropPanel() {
           y: s.y * scaleY,
           width: Math.max(10, s.width * scaleX),
           height: Math.max(10, s.height * scaleY),
+        })),
+        overlayImages: overlayImages.map((ov) => ({
+          ...ov,
+          x: ov.x * scaleX,
+          y: ov.y * scaleY,
+          width: Math.max(16, ov.width * scaleX),
+          height: Math.max(16, ov.height * scaleY),
         })),
       })
     } catch {

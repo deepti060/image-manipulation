@@ -3,8 +3,9 @@
 import { Eye, Maximize2, Minus, Plus } from 'lucide-react'
 import { CollageCanvasOverlay } from './CollageCanvasOverlay'
 import { EmptyUploadStage } from './EmptyUploadStage'
+import { TemplatePhotoReplaceOverlay } from './TemplatePhotoReplaceOverlay'
 import { TextToolbar } from './TextToolbar'
-import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent, type DragEvent } from 'react'
 import {
   cache,
   Canvas as FabricCanvas,
@@ -25,6 +26,12 @@ import {
   isRectangularCropShape,
 } from '@/lib/cropShapes'
 import { hasPendingAdjustments } from '@/lib/imageProcessing/adjustments'
+import { IMAGE_FILE_ACCEPT, isSupportedImageFile, readFileAsDataUrl } from '@/lib/imageFiles'
+import {
+  renderCollageImage,
+  resolveCollageCellGeometry,
+  resolveTemplateDefinition,
+} from '@/lib/imageProcessing/collage'
 import { applyMosaicWithMask, generateMosaicCanvas } from '@/lib/imageProcessing/mosaic'
 import { loadHtmlImage } from '@/lib/imageProcessing/transforms'
 import {
@@ -34,10 +41,20 @@ import {
 } from '@/lib/fabricControls'
 import { createFabricShape } from '@/lib/shapes'
 import { useEditorStore } from '@/store/editorStore'
-import type { CropRegion, ShapeObject, TextGraphicObject, TextObject } from '@/types/editor'
+import type {
+  CollageCellPhoto,
+  CropRegion,
+  OverlayImageObject,
+  ShapeObject,
+  TextGraphicObject,
+  TextObject,
+} from '@/types/editor'
 
 type TaggedObject = FabricObject & {
-  data?: { kind: 'text' | 'textGraphic' | 'textGroup' | 'shape' | 'crop'; id?: string }
+  data?: {
+    kind: 'text' | 'textGraphic' | 'textGroup' | 'shape' | 'overlayImage' | 'crop'
+    id?: string
+  }
 }
 
 type CanvasLayout = {
@@ -94,6 +111,9 @@ export function CanvasStage({
   const texts = useEditorStore((s) => s.texts)
   const textGraphics = useEditorStore((s) => s.textGraphics)
   const shapes = useEditorStore((s) => s.shapes)
+  const rawOverlayImages = useEditorStore((s) => s.overlayImages)
+  const overlayImages = useMemo(() => rawOverlayImages ?? [], [rawOverlayImages])
+  const templatePhotoEditMode = useEditorStore((s) => s.templatePhotoEditMode)
   const ungroupedGroupIds = useEditorStore((s) => s.ungroupedGroupIds)
   const adjustments = useEditorStore((s) => s.adjustments)
   const filter = useEditorStore((s) => s.filter)
@@ -131,11 +151,17 @@ export function CanvasStage({
   const updateTextGraphic = useEditorStore((s) => s.updateTextGraphic)
   const updateTextGroup = useEditorStore((s) => s.updateTextGroup)
   const updateShape = useEditorStore((s) => s.updateShape)
+  const updateOverlayImage = useEditorStore((s) => s.updateOverlayImage)
+  const setTemplatePhotoEditMode = useEditorStore((s) => s.setTemplatePhotoEditMode)
+  const selectedCollageCell = useEditorStore((s) => s.selectedCollageCell)
+  const setSelectedCollageCell = useEditorStore((s) => s.setSelectedCollageCell)
+  const setCollage = useEditorStore((s) => s.setCollage)
 
   const [viewportSize, setViewportSize] = useState({ width: 360, height: 400 })
   const [isDraggingFile, setIsDraggingFile] = useState(false)
   const [overlaySize, setOverlaySize] = useState({ width: 360, height: 400 })
   const [imageBox, setImageBox] = useState({ left: 0, top: 0, width: 0, height: 0 })
+  const [hoveredTemplateCell, setHoveredTemplateCell] = useState<number | null>(null)
   const [mosaicCursor, setMosaicCursor] = useState<{ x: number; y: number; visible: boolean }>({
     x: 0,
     y: 0,
@@ -157,7 +183,12 @@ export function CanvasStage({
   const applyingRef = useRef(false)
   const cachedFabricImgRef = useRef<{ src: string; instance: FabricImage } | null>(null)
   const cachedGraphicImgsRef = useRef<Map<string, FabricImage>>(new Map())
+  const cachedOverlayImgsRef = useRef<Map<string, FabricImage>>(new Map())
   const pendingInlineEditIdRef = useRef<string | null>(null)
+  const templateReplaceInputRef = useRef<HTMLInputElement | null>(null)
+  const templateReplaceCellRef = useRef<number>(0)
+  const templateClickStartRef = useRef<{ x: number; y: number; hadTarget: boolean } | null>(null)
+  const hitCanvasRef = useRef<HTMLCanvasElement | null>(null)
 
   const expandedGroupId = useMemo(() => {
     if (!selectedId) return null
@@ -534,6 +565,18 @@ export function CanvasStage({
           },
           true,
         )
+      } else if (kind === 'overlayImage' && id) {
+        updateOverlayImage(
+          id,
+          {
+            x: ((tagged.left ?? 0) - imgLeft) / safeScale,
+            y: ((tagged.top ?? 0) - imgTop) / safeScale,
+            width: Math.max(16, tagged.getScaledWidth() / safeScale),
+            height: Math.max(16, tagged.getScaledHeight() / safeScale),
+            rotation: tagged.angle ?? 0,
+          },
+          true,
+        )
       }
     }
 
@@ -618,6 +661,24 @@ export function CanvasStage({
         graphicClones.push({ item, node })
       }
 
+      // Preload any uncached overlay images before mutating canvas
+      const overlayClones: Array<{ item: OverlayImageObject; node: FabricImage }> = []
+      for (const item of overlayImages) {
+        let baseImg = cachedOverlayImgsRef.current.get(item.src)
+        if (!baseImg) {
+          baseImg = await FabricImage.fromURL(item.src)
+          if (cancelled) return
+          if (cachedOverlayImgsRef.current.size > 40) {
+            const oldestKey = cachedOverlayImgsRef.current.keys().next().value
+            if (oldestKey) cachedOverlayImgsRef.current.delete(oldestKey)
+          }
+          cachedOverlayImgsRef.current.set(item.src, baseImg)
+        }
+        const node = await baseImg.clone()
+        if (cancelled) return
+        overlayClones.push({ item, node })
+      }
+
       const layout = computeLayout(
         image.width,
         image.height,
@@ -672,6 +733,40 @@ export function CanvasStage({
       })
 
       const canInteract = !isCropping && !isMosaicMode
+
+      overlayClones.forEach(({ item, node }) => {
+        const srcW = node.width || item.width || 200
+        const srcH = node.height || item.height || 200
+        node.set({
+          left: layout.left + item.x * layout.scale,
+          top: layout.top + item.y * layout.scale,
+          scaleX: (item.width * layout.scale) / srcW,
+          scaleY: (item.height * layout.scale) / srcH,
+          angle: item.rotation,
+          opacity: (item.opacity ?? 100) / 100,
+          flipX: Boolean(item.flipX),
+          flipY: Boolean(item.flipY),
+          originX: 'left',
+          originY: 'top',
+          selectable: canInteract,
+          evented: canInteract,
+          objectCaching: false,
+          cornerStyle: 'circle',
+          cornerSize: 9,
+          cornerColor: '#ffffff',
+          cornerStrokeColor: '#0d9488',
+          borderColor: '#0d9488',
+          borderScaleFactor: 1.5,
+          transparentCorners: false,
+          padding: 4,
+          controls: createFotorObjectControls(),
+        })
+        ;(node as TaggedObject).data = { kind: 'overlayImage', id: item.id }
+        canvas.add(node)
+        if (canInteract && item.id === selectedIdRef.current) {
+          canvas.setActiveObject(node)
+        }
+      })
       const ungroupedSet = new Set(ungroupedGroupIds)
       const activeGroupIds = new Set<string>()
       const groupMembersCount = new Map<string, number>()
@@ -1005,6 +1100,7 @@ export function CanvasStage({
     texts,
     textGraphics,
     shapes,
+    overlayImages,
     ungroupedGroupIds,
     expandedGroupId,
     viewportSize,
@@ -1282,12 +1378,125 @@ export function CanvasStage({
     applyingRef.current = false
   }, [selectedId, isCropping, isMosaicMode])
 
+  const isTemplateQuickReplaceActive = Boolean(
+    image &&
+      activeTab === 'templates' &&
+      collage?.activeStaticTemplateId &&
+      !templatePhotoEditMode &&
+      !isCropping &&
+      !isMosaicMode &&
+      imageBox.width > 0,
+  )
+
+  const hitTestTemplateCell = useCallback(
+    (clientX: number, clientY: number): number | null => {
+      if (!collage || !collage.activeStaticTemplateId) return null
+      const el = canvasElRef.current
+      if (!el || imageBox.width <= 0 || imageBox.height <= 0) return null
+      const rect = el.getBoundingClientRect()
+      const px = ((clientX - rect.left - imageBox.left) / imageBox.width) * collage.width
+      const py = ((clientY - rect.top - imageBox.top) / imageBox.height) * collage.height
+      if (px < 0 || py < 0 || px > collage.width || py > collage.height) return null
+
+      const resolved = resolveTemplateDefinition(collage)
+      if (!resolved.isStaticTemplate || resolved.cells.length === 0) return null
+      if (!hitCanvasRef.current) {
+        hitCanvasRef.current = document.createElement('canvas')
+      }
+      const ctx = hitCanvasRef.current.getContext('2d')
+      if (!ctx) return null
+
+      const ordered = resolved.cells
+        .map((cell, index) => ({
+          cell,
+          index,
+          geom: resolveCollageCellGeometry(
+            collage,
+            cell,
+            resolved.cells,
+            resolved.strokeMode,
+            true,
+          ),
+        }))
+        .sort((a, b) => (b.cell.zIndex ?? 0) - (a.cell.zIndex ?? 0) || b.index - a.index)
+
+      for (const item of ordered) {
+        if (ctx.isPointInPath(item.geom.pixelPath2D, px, py)) {
+          return item.index
+        }
+      }
+      return null
+    },
+    [collage, imageBox],
+  )
+
+  const openTemplateCellReplacePicker = useCallback(
+    (cellIndex: number) => {
+      templateReplaceCellRef.current = cellIndex
+      setSelectedCollageCell(cellIndex)
+      templateReplaceInputRef.current?.click()
+    },
+    [setSelectedCollageCell],
+  )
+
+  const applyTemplateCellFile = useCallback(
+    async (file: File, cellIndex: number) => {
+      if (!collage || !isSupportedImageFile(file)) return
+      try {
+        const src = await readFileAsDataUrl(file)
+        if (!src) return
+        const img = await loadHtmlImage(src)
+        const nextPhoto: CollageCellPhoto = {
+          src,
+          naturalWidth: img.naturalWidth,
+          naturalHeight: img.naturalHeight,
+          scale: 1,
+          offsetX: 0,
+          offsetY: 0,
+          rotation: 0,
+          fitMode: 'cover',
+          flipX: false,
+          flipY: false,
+        }
+        const nextCollage = {
+          ...collage,
+          photos: {
+            ...collage.photos,
+            [cellIndex]: nextPhoto,
+          },
+        }
+        const rendered = await renderCollageImage(nextCollage)
+        setSelectedCollageCell(cellIndex)
+        setCollage(nextCollage, rendered, true)
+      } catch {
+        // Ignore invalid/unreadable file
+      }
+    },
+    [collage, setCollage, setSelectedCollageCell],
+  )
+
+  const handleTemplateReplaceInputChange = (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0]
+    e.target.value = ''
+    if (file) {
+      void applyTemplateCellFile(file, templateReplaceCellRef.current)
+    }
+  }
+
   const handleDrop = (e: DragEvent<HTMLDivElement>) => {
     e.preventDefault()
     setIsDraggingFile(false)
-    if (activeTab === 'collage' && collage) return
+    if ((activeTab === 'collage' || (activeTab === 'templates' && templatePhotoEditMode)) && collage) return
     const file = e.dataTransfer.files?.[0]
-    if (file) onDropFile(file)
+    if (!file) return
+    if (isTemplateQuickReplaceActive) {
+      const hitCell = hitTestTemplateCell(e.clientX, e.clientY)
+      if (hitCell !== null) {
+        void applyTemplateCellFile(file, hitCell)
+        return
+      }
+    }
+    onDropFile(file)
   }
 
   const hasChanges = hasPendingAdjustments(adjustments, filter, frame)
@@ -1312,6 +1521,13 @@ export function CanvasStage({
 
   return (
     <div className="relative flex min-h-0 min-w-0 w-full max-w-full flex-1 flex-col overflow-hidden bg-slate-100 dark:bg-[#0b0d12]">
+      <input
+        ref={templateReplaceInputRef}
+        type="file"
+        accept={IMAGE_FILE_ACCEPT}
+        onChange={handleTemplateReplaceInputChange}
+        className="hidden"
+      />
       {showTextToolbar && <TextToolbar />}
       <div
         ref={containerRef}
@@ -1362,16 +1578,76 @@ export function CanvasStage({
             className="pointer-events-none absolute bg-white dark:bg-slate-900"
           />
         )}
-        <div className="relative">
+        <div
+          className="relative"
+          onPointerDown={(e) => {
+            if (!isTemplateQuickReplaceActive) {
+              templateClickStartRef.current = null
+              return
+            }
+            const canvas = fabricRef.current
+            const hasTarget = Boolean(canvas?.findTarget(e.nativeEvent).target)
+            templateClickStartRef.current = { x: e.clientX, y: e.clientY, hadTarget: hasTarget }
+          }}
+          onPointerMove={(e) => {
+            if (!isTemplateQuickReplaceActive) {
+              if (hoveredTemplateCell !== null) setHoveredTemplateCell(null)
+              return
+            }
+            const canvas = fabricRef.current
+            const hasTarget = Boolean(canvas?.findTarget(e.nativeEvent).target)
+            if (hasTarget) {
+              if (hoveredTemplateCell !== null) setHoveredTemplateCell(null)
+              return
+            }
+            const hit = hitTestTemplateCell(e.clientX, e.clientY)
+            if (hit !== hoveredTemplateCell) setHoveredTemplateCell(hit)
+          }}
+          onPointerLeave={() => {
+            if (hoveredTemplateCell !== null) setHoveredTemplateCell(null)
+          }}
+          onClick={(e) => {
+            const start = templateClickStartRef.current
+            templateClickStartRef.current = null
+            if (!isTemplateQuickReplaceActive || !start || start.hadTarget) return
+            if (Math.hypot(e.clientX - start.x, e.clientY - start.y) > 5) return
+            const canvas = fabricRef.current
+            if (canvas?.findTarget(e.nativeEvent).target) return
+            const hit = hitTestTemplateCell(e.clientX, e.clientY)
+            if (hit !== null) {
+              openTemplateCellReplacePicker(hit)
+            }
+          }}
+          style={{
+            cursor: isTemplateQuickReplaceActive && hoveredTemplateCell !== null ? 'pointer' : undefined,
+          }}
+        >
           <canvas ref={canvasElRef} className="block" />
         </div>
 
-        {image && activeTab === 'collage' && collage && !isCropping && !isMosaicMode && imageBox.width > 0 && (
-          <CollageCanvasOverlay
+        {isTemplateQuickReplaceActive && collage && (
+          <TemplatePhotoReplaceOverlay
+            collage={collage}
             imageBox={imageBox}
-            scale={imageBox.width / Math.max(1, image.width)}
+            hoveredCell={hoveredTemplateCell}
+            selectedCell={selectedCollageCell}
+            onReplaceCell={openTemplateCellReplacePicker}
           />
         )}
+
+        {image &&
+          (activeTab === 'collage' || (activeTab === 'templates' && templatePhotoEditMode)) &&
+          collage &&
+          !isCropping &&
+          !isMosaicMode &&
+          imageBox.width > 0 && (
+            <CollageCanvasOverlay
+              imageBox={imageBox}
+              scale={imageBox.width / Math.max(1, image.width)}
+              isTemplatePhotoEdit={activeTab === 'templates' && templatePhotoEditMode}
+              onDoneTemplatePhotoEdit={() => setTemplatePhotoEditMode(false)}
+            />
+          )}
 
         {image && isCropping && (
           <svg

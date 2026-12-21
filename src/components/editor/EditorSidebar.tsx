@@ -23,12 +23,12 @@ import { ThemeToggle } from '@/components/ThemeToggle'
 import { useEditorStore } from '@/store/editorStore'
 import type { EditorTab } from '@/types/editor'
 import { AdjustmentsPanel } from './panels/AdjustmentsPanel'
-import { CollagePanel } from './panels/CollagePanel'
+import { CollagePanel, type MobileCollageDrawerTab } from './panels/CollagePanel'
 import { CropPanel } from './panels/CropPanel'
 import { FiltersPanel } from './panels/FiltersPanel'
 import { FramesPanel } from './panels/FramesPanel'
 import { ShapesPanel } from './panels/ShapesPanel'
-import { TemplatesPanel } from './panels/TemplatesPanel'
+import { TemplatesPanel, type MobileTemplatesDrawerTab } from './panels/TemplatesPanel'
 import { TextPanel } from './panels/TextPanel'
 
 const NAV_TABS: Array<{
@@ -105,6 +105,8 @@ export function EditorSidebar({
   const setActiveTab = useEditorStore((s) => s.setActiveTab)
   const [collapsed, setCollapsed] = useState(false)
   const [mobileExpanded, setMobileExpanded] = useState(false)
+  const [mobileCollageTab, setMobileCollageTab] = useState<MobileCollageDrawerTab>('layouts')
+  const [mobileTemplatesTab, setMobileTemplatesTab] = useState<MobileTemplatesDrawerTab>('browse')
   const [showUploadPrompt, setShowUploadPrompt] = useState(false)
 
   useEffect(() => {
@@ -287,35 +289,84 @@ export function EditorSidebar({
           } w-full min-w-0 max-w-full flex-col overflow-hidden rounded-t-2xl border-t border-slate-200/90 bg-white shadow-[0_-8px_28px_rgba(15,23,42,0.08)] dark:border-slate-800 dark:bg-[#161922] dark:shadow-[0_-8px_28px_rgba(0,0,0,0.45)] md:h-auto md:max-h-none md:w-[276px] md:rounded-none md:border-t-0 md:shadow-none dark:md:shadow-none lg:w-[316px]`}
         >
           {/* Mobile Bottom-Sheet Header */}
-          {(image || activeTab === 'collage' || activeTab === 'templates') && (
-            <div className="relative flex shrink-0 items-center justify-between border-b border-slate-100 px-3.5 py-2 dark:border-slate-800/90 md:hidden">
-              <div className="flex items-center gap-2">
-                <span className="flex h-6 w-6 items-center justify-center rounded-md bg-teal-50 text-teal-600 dark:bg-teal-500/15 dark:text-teal-400">
-                  <ActiveIcon className="h-3.5 w-3.5" />
-                </span>
-                <span className="text-xs font-semibold text-slate-800 dark:text-slate-100">
-                  {activeTabMeta.label}
-                </span>
-              </div>
-
-              <span
-                aria-hidden="true"
-                className="pointer-events-none absolute top-1.5 left-1/2 h-1 w-8 -translate-x-1/2 rounded-full bg-slate-200 dark:bg-slate-700"
-              />
-
-              <div className="flex items-center gap-1">
+          {(image || activeTab === 'collage' || activeTab === 'templates') &&
+            (activeTab === 'collage' || activeTab === 'templates' ? (
+              <div className="relative flex shrink-0 items-center justify-between border-b border-slate-100 px-3 pt-3.5 pb-2 dark:border-slate-800/90 md:hidden">
+                <span
+                  aria-hidden="true"
+                  className="pointer-events-none absolute top-1.5 left-1/2 h-1 w-9 -translate-x-1/2 rounded-full bg-slate-300 dark:bg-slate-600"
+                />
                 <button
                   type="button"
-                  onClick={onOpenMobileMenu}
-                  className="mr-1 cursor-pointer rounded-md bg-teal-50 px-2 py-1 text-[11px] font-semibold text-teal-700 transition hover:bg-teal-100 dark:bg-teal-500/15 dark:text-teal-300"
+                  onClick={() => setCollapsed(true)}
+                  title={activeTab === 'collage' ? 'Close collage drawer' : 'Close templates drawer'}
+                  aria-label={activeTab === 'collage' ? 'Close collage drawer' : 'Close templates drawer'}
+                  className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg text-slate-600 transition hover:bg-slate-100 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800"
                 >
-                  Tools
+                  <X className="h-4 w-4" />
                 </button>
+
+                <div className="flex items-center gap-4">
+                  {activeTab === 'collage'
+                    ? (
+                        [
+                          { id: 'layouts', label: 'Layouts' },
+                          { id: 'spacing', label: 'Spacing' },
+                          { id: 'photos', label: 'Photos' },
+                        ] as const
+                      ).map((t) => {
+                        const active = mobileCollageTab === t.id
+                        return (
+                          <button
+                            key={t.id}
+                            type="button"
+                            onClick={() => setMobileCollageTab(t.id)}
+                            className={`relative cursor-pointer pb-1 text-xs font-semibold transition ${
+                              active
+                                ? 'text-teal-600 dark:text-teal-400'
+                                : 'text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200'
+                            }`}
+                          >
+                            {t.label}
+                            {active && (
+                              <span className="absolute right-0 -bottom-[9px] left-0 h-0.5 rounded-full bg-teal-600 dark:bg-teal-400" />
+                            )}
+                          </button>
+                        )
+                      })
+                    : (
+                        [
+                          { id: 'browse', label: 'Templates' },
+                          { id: 'edit', label: 'Edit' },
+                          { id: 'tools', label: 'Tools' },
+                        ] as const
+                      ).map((t) => {
+                        const active = mobileTemplatesTab === t.id
+                        return (
+                          <button
+                            key={t.id}
+                            type="button"
+                            onClick={() => setMobileTemplatesTab(t.id)}
+                            className={`relative cursor-pointer pb-1 text-xs font-semibold transition ${
+                              active
+                                ? 'text-teal-600 dark:text-teal-400'
+                                : 'text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200'
+                            }`}
+                          >
+                            {t.label}
+                            {active && (
+                              <span className="absolute right-0 -bottom-[9px] left-0 h-0.5 rounded-full bg-teal-600 dark:bg-teal-400" />
+                            )}
+                          </button>
+                        )
+                      })}
+                </div>
+
                 <button
                   type="button"
                   onClick={() => setMobileExpanded((v) => !v)}
-                  title={mobileExpanded ? 'Compact panel' : 'Expand panel'}
-                  aria-label={mobileExpanded ? 'Compact panel' : 'Expand panel'}
+                  title={mobileExpanded ? 'Compact drawer' : 'Expand drawer'}
+                  aria-label={mobileExpanded ? 'Compact drawer' : 'Expand drawer'}
                   className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg text-slate-500 transition hover:bg-slate-100 hover:text-slate-800 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-200"
                 >
                   {mobileExpanded ? (
@@ -324,18 +375,56 @@ export function EditorSidebar({
                     <ChevronUp className="h-4 w-4" />
                   )}
                 </button>
-                <button
-                  type="button"
-                  onClick={() => setCollapsed(true)}
-                  title="Hide tool panel"
-                  aria-label="Hide tool panel"
-                  className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg text-slate-500 transition hover:bg-slate-100 hover:text-slate-800 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-200"
-                >
-                  <X className="h-3.5 w-3.5" />
-                </button>
               </div>
-            </div>
-          )}
+            ) : (
+              <div className="relative flex shrink-0 items-center justify-between border-b border-slate-100 px-3.5 py-2 dark:border-slate-800/90 md:hidden">
+                <div className="flex items-center gap-2">
+                  <span className="flex h-6 w-6 items-center justify-center rounded-md bg-teal-50 text-teal-600 dark:bg-teal-500/15 dark:text-teal-400">
+                    <ActiveIcon className="h-3.5 w-3.5" />
+                  </span>
+                  <span className="text-xs font-semibold text-slate-800 dark:text-slate-100">
+                    {activeTabMeta.label}
+                  </span>
+                </div>
+
+                <span
+                  aria-hidden="true"
+                  className="pointer-events-none absolute top-1.5 left-1/2 h-1 w-8 -translate-x-1/2 rounded-full bg-slate-200 dark:bg-slate-700"
+                />
+
+                <div className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={onOpenMobileMenu}
+                    className="mr-1 cursor-pointer rounded-md bg-teal-50 px-2 py-1 text-[11px] font-semibold text-teal-700 transition hover:bg-teal-100 dark:bg-teal-500/15 dark:text-teal-300"
+                  >
+                    Tools
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setMobileExpanded((v) => !v)}
+                    title={mobileExpanded ? 'Compact panel' : 'Expand panel'}
+                    aria-label={mobileExpanded ? 'Compact panel' : 'Expand panel'}
+                    className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg text-slate-500 transition hover:bg-slate-100 hover:text-slate-800 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-200"
+                  >
+                    {mobileExpanded ? (
+                      <ChevronDown className="h-4 w-4" />
+                    ) : (
+                      <ChevronUp className="h-4 w-4" />
+                    )}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setCollapsed(true)}
+                    title="Hide tool panel"
+                    aria-label="Hide tool panel"
+                    className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg text-slate-500 transition hover:bg-slate-100 hover:text-slate-800 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-200"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              </div>
+            ))}
 
           <div
             onClick={() => {
@@ -344,9 +433,13 @@ export function EditorSidebar({
               }
             }}
             className={`editor-scrollbar overflow-y-auto p-3.5 sm:p-4 md:h-auto md:max-h-none md:flex-1 ${
-              mobileExpanded
-                ? 'h-[48dvh] max-h-[430px]'
-                : 'h-[31dvh] min-h-[210px] max-h-[270px]'
+              activeTab === 'collage' || activeTab === 'templates'
+                ? mobileExpanded
+                  ? 'h-[62dvh] max-h-[520px]'
+                  : 'h-[40dvh] min-h-[250px] max-h-[330px]'
+                : mobileExpanded
+                  ? 'h-[48dvh] max-h-[430px]'
+                  : 'h-[31dvh] min-h-[210px] max-h-[270px]'
             } ${!image && activeTab !== 'collage' && activeTab !== 'templates' ? 'cursor-pointer' : ''}`}
           >
             <div
@@ -368,9 +461,12 @@ export function EditorSidebar({
               ) : activeTab === 'text' ? (
                 <TextPanel />
               ) : activeTab === 'collage' ? (
-                <CollagePanel />
+                <CollagePanel mobileSection={mobileCollageTab} />
               ) : activeTab === 'templates' ? (
-                <TemplatesPanel />
+                <TemplatesPanel
+                  mobileSection={mobileTemplatesTab}
+                  onTemplateAppliedMobile={() => setMobileTemplatesTab('edit')}
+                />
               ) : (
                 <ShapesPanel />
               )}

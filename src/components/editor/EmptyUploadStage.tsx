@@ -201,7 +201,7 @@ export function EmptyUploadStage({
           </div>
 
           <p className="mt-1.5 text-[11px] text-slate-500 dark:text-slate-400 sm:text-xs">
-            Supports: JPG, PNG, WEBP (Max 10MB)
+            Supports: PNG, JPG, JPEG, WEBP, SVG, GIF, BMP, AVIF
           </p>
         </div>
 
