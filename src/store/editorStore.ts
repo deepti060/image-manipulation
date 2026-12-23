@@ -10,6 +10,9 @@ import {
   type CropRegion,
   type CropShapeType,
   type CropTargetSize,
+  type CutoutArea,
+  type CutoutBrushMode,
+  type EditorPage,
   type EditorSnapshot,
   type EditorTab,
   type FilterSettings,
@@ -56,6 +59,8 @@ type EditorStore = {
   image: ImageState | null
   collage: CollageState | null
   selectedCollageCell: number | null
+  collageZoomEditCell: number | null
+  collageLivePreview: { cellIndex: number; photo: CollageCellPhoto } | null
   texts: TextObject[]
   textGraphics: TextGraphicObject[]
   shapes: ShapeObject[]
@@ -91,9 +96,27 @@ type EditorStore = {
   mosaicApplyTick: number
   mosaicResetTick: number
 
+  // Image Cutout brush state
+  isCutoutMode: boolean
+  cutoutArea: CutoutArea
+  cutoutBrushMode: CutoutBrushMode
+  cutoutBrushSize: number
+  cutoutSmoothEdges: number
+  cutoutCropMinimal: boolean
+  cutoutPreviewing: boolean
+  cutoutHasStrokes: boolean
+  cutoutApplyTick: number
+  cutoutResetTick: number
+
   // History
   history: EditorSnapshot[]
   future: EditorSnapshot[]
+
+  // Multi-page & right panel state
+  pages: EditorPage[]
+  activePageId: string
+  rightPanelOpen: boolean
+  rightPanelTab: 'pages' | 'layers'
 
   // Actions
   setActiveTab: (tab: EditorTab) => void
@@ -108,6 +131,8 @@ type EditorStore = {
     recordHistory?: boolean,
   ) => void
   setSelectedCollageCell: (cellIndex: number | null) => void
+  setCollageZoomEditCell: (cellIndex: number | null) => void
+  setCollageLivePreview: (preview: { cellIndex: number; photo: CollageCellPhoto } | null) => void
   setTemplatePhotoEditMode: (active: boolean) => void
   commitState: (next: Partial<EditorSnapshot>) => void
   pushHistorySnapshot: (snapshot: EditorSnapshot) => void
@@ -136,6 +161,17 @@ type EditorStore = {
   setMosaicHasStrokes: (hasStrokes: boolean) => void
   triggerMosaicApply: () => void
   triggerMosaicCancel: () => void
+
+  setIsCutoutMode: (active: boolean) => void
+  setCutoutArea: (area: CutoutArea) => void
+  setCutoutBrushMode: (mode: CutoutBrushMode) => void
+  setCutoutBrushSize: (size: number) => void
+  setCutoutSmoothEdges: (edges: number) => void
+  setCutoutCropMinimal: (crop: boolean) => void
+  setCutoutPreviewing: (previewing: boolean) => void
+  setCutoutHasStrokes: (hasStrokes: boolean) => void
+  triggerCutoutApply: () => void
+  triggerCutoutCancel: () => void
 
   addText: (text: TextObject) => void
   updateText: (id: string, updates: Partial<TextObject>, recordHistory?: boolean) => void
@@ -166,6 +202,14 @@ type EditorStore = {
   deleteSelected: (id: string) => void
   undo: () => void
   redo: () => void
+
+  // Multi-page & right panel actions
+  setRightPanelOpen: (open: boolean) => void
+  setRightPanelTab: (tab: 'pages' | 'layers') => void
+  addPage: (blankImage: ImageState) => void
+  switchPage: (pageId: string) => void
+  duplicatePage: (pageId: string) => void
+  deletePage: (pageId: string) => void
 }
 
 function makeSnapshot(state: EditorStore): EditorSnapshot {
@@ -187,6 +231,8 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
   image: null,
   collage: null,
   selectedCollageCell: null,
+  collageZoomEditCell: null,
+  collageLivePreview: null,
   texts: [],
   textGraphics: [],
   shapes: [],
@@ -220,8 +266,41 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
   mosaicApplyTick: 0,
   mosaicResetTick: 0,
 
+  isCutoutMode: false,
+  cutoutArea: 'keep',
+  cutoutBrushMode: 'add',
+  cutoutBrushSize: 28,
+  cutoutSmoothEdges: 0,
+  cutoutCropMinimal: false,
+  cutoutPreviewing: false,
+  cutoutHasStrokes: false,
+  cutoutApplyTick: 0,
+  cutoutResetTick: 0,
+
   history: [],
   future: [],
+
+  pages: [
+    {
+      id: 'page-1',
+      label: 'Page 1',
+      snapshot: {
+        image: null,
+        collage: null,
+        texts: [],
+        textGraphics: [],
+        shapes: [],
+        overlayImages: [],
+        ungroupedGroupIds: [],
+        adjustments: { ...DEFAULT_ADJUSTMENTS },
+        filter: { ...DEFAULT_FILTER },
+        frame: { ...DEFAULT_FRAME },
+      },
+    },
+  ],
+  activePageId: 'page-1',
+  rightPanelOpen: false,
+  rightPanelTab: 'pages',
 
   setActiveTab: (activeTab) =>
     set((state) => ({
@@ -229,7 +308,12 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
       isCropping: activeTab === 'crop' ? state.isCropping : false,
       isMosaicMode: activeTab === 'adjust' ? state.isMosaicMode : false,
       mosaicHasStrokes: activeTab === 'adjust' ? state.mosaicHasStrokes : false,
+      isCutoutMode: activeTab === 'adjust' ? state.isCutoutMode : false,
+      cutoutPreviewing: activeTab === 'adjust' ? state.cutoutPreviewing : false,
+      cutoutHasStrokes: activeTab === 'adjust' ? state.cutoutHasStrokes : false,
       templatePhotoEditMode: activeTab === 'templates' ? state.templatePhotoEditMode : false,
+      collageZoomEditCell:
+        activeTab === 'collage' || activeTab === 'templates' ? state.collageZoomEditCell : null,
     })),
 
   setSelectedId: (selectedId) => set({ selectedId }),
@@ -248,6 +332,8 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
         image,
         collage: null,
         selectedCollageCell: null,
+        collageZoomEditCell: null,
+        collageLivePreview: null,
         texts: [],
         textGraphics: [],
         shapes: [],
@@ -263,6 +349,9 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
         cropTargetSize: null,
         isMosaicMode: false,
         mosaicHasStrokes: false,
+        isCutoutMode: false,
+        cutoutPreviewing: false,
+        cutoutHasStrokes: false,
         zoom: 'fit' as const,
         isComparing: false,
       }
@@ -299,12 +388,23 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
 
   setSelectedCollageCell: (selectedCollageCell) => set({ selectedCollageCell }),
 
+  setCollageZoomEditCell: (collageZoomEditCell) =>
+    set((state) => ({
+      collageZoomEditCell,
+      selectedCollageCell:
+        collageZoomEditCell !== null ? collageZoomEditCell : state.selectedCollageCell,
+      selectedId: collageZoomEditCell !== null ? null : state.selectedId,
+    })),
+
+  setCollageLivePreview: (collageLivePreview) => set({ collageLivePreview }),
+
   setTemplatePhotoEditMode: (templatePhotoEditMode) => set({ templatePhotoEditMode }),
 
   commitState: (next) =>
     set((state) => ({
       image: next.image !== undefined ? next.image : state.image,
       collage: next.collage !== undefined ? next.collage : state.collage,
+      collageLivePreview: null,
       texts: next.texts !== undefined ? next.texts : state.texts,
       textGraphics: next.textGraphics !== undefined ? next.textGraphics : state.textGraphics,
       shapes: next.shapes !== undefined ? next.shapes : state.shapes,
@@ -405,6 +505,8 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
     set((state) => ({
       isMosaicMode,
       isCropping: isMosaicMode ? false : state.isCropping,
+      isCutoutMode: isMosaicMode ? false : state.isCutoutMode,
+      cutoutPreviewing: isMosaicMode ? false : state.cutoutPreviewing,
       selectedId: isMosaicMode ? null : state.selectedId,
       mosaicHasStrokes: isMosaicMode ? state.mosaicHasStrokes : false,
       mosaicResetTick: isMosaicMode ? state.mosaicResetTick : state.mosaicResetTick + 1,
@@ -420,6 +522,35 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
       isMosaicMode: false,
       mosaicHasStrokes: false,
       mosaicResetTick: state.mosaicResetTick + 1,
+    })),
+
+  setIsCutoutMode: (active) =>
+    set((state) => ({
+      isCutoutMode: active,
+      isCropping: active ? false : state.isCropping,
+      isMosaicMode: active ? false : state.isMosaicMode,
+      cutoutPreviewing: false,
+      cutoutHasStrokes: active ? state.cutoutHasStrokes : false,
+      cutoutResetTick: active ? state.cutoutResetTick : state.cutoutResetTick + 1,
+      selectedId: active ? null : state.selectedId,
+    })),
+  setCutoutArea: (cutoutArea) => set({ cutoutArea, cutoutBrushMode: 'add' }),
+  setCutoutBrushMode: (cutoutBrushMode) => set({ cutoutBrushMode }),
+  setCutoutBrushSize: (cutoutBrushSize) =>
+    set({ cutoutBrushSize: Math.min(150, Math.max(4, Math.round(cutoutBrushSize))) }),
+  setCutoutSmoothEdges: (cutoutSmoothEdges) =>
+    set({ cutoutSmoothEdges: Math.min(40, Math.max(0, Math.round(cutoutSmoothEdges))) }),
+  setCutoutCropMinimal: (cutoutCropMinimal) => set({ cutoutCropMinimal }),
+  setCutoutPreviewing: (cutoutPreviewing) => set({ cutoutPreviewing }),
+  setCutoutHasStrokes: (cutoutHasStrokes) => set({ cutoutHasStrokes }),
+  triggerCutoutApply: () =>
+    set((state) => ({ cutoutApplyTick: state.cutoutApplyTick + 1 })),
+  triggerCutoutCancel: () =>
+    set((state) => ({
+      isCutoutMode: false,
+      cutoutPreviewing: false,
+      cutoutHasStrokes: false,
+      cutoutResetTick: state.cutoutResetTick + 1,
     })),
 
   addText: (text) =>
@@ -706,4 +837,179 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
       history: [...state.history.slice(-29), makeSnapshot(state)],
     })
   },
+
+  setRightPanelOpen: (rightPanelOpen) => set({ rightPanelOpen }),
+  setRightPanelTab: (rightPanelTab) => set({ rightPanelTab }),
+
+  addPage: (blankImage) =>
+    set((state) => {
+      const currentSnapshot = makeSnapshot(state)
+      const savedPages = state.pages.map((p) =>
+        p.id === state.activePageId ? { ...p, snapshot: currentSnapshot } : p,
+      )
+      const nextNum = savedPages.length + 1
+      const newId = `page-${Date.now()}-${nextNum}`
+      const newPage: EditorPage = {
+        id: newId,
+        label: `Page ${nextNum}`,
+        snapshot: {
+          image: blankImage,
+          collage: null,
+          texts: [],
+          textGraphics: [],
+          shapes: [],
+          overlayImages: [],
+          ungroupedGroupIds: [],
+          adjustments: { ...DEFAULT_ADJUSTMENTS },
+          filter: { ...DEFAULT_FILTER },
+          frame: { ...DEFAULT_FRAME },
+        },
+      }
+      return {
+        pages: [...savedPages, newPage],
+        activePageId: newId,
+        image: blankImage,
+        collage: null,
+        selectedCollageCell: null,
+        collageZoomEditCell: null,
+        collageLivePreview: null,
+        texts: [],
+        textGraphics: [],
+        shapes: [],
+        overlayImages: [],
+        ungroupedGroupIds: [],
+        adjustments: { ...DEFAULT_ADJUSTMENTS },
+        filter: { ...DEFAULT_FILTER },
+        frame: { ...DEFAULT_FRAME },
+        selectedId: null,
+        isCropping: false,
+        isMosaicMode: false,
+        isCutoutMode: false,
+        history: [],
+        future: [],
+      }
+    }),
+
+  switchPage: (pageId) =>
+    set((state) => {
+      if (pageId === state.activePageId) return state
+      const target = state.pages.find((p) => p.id === pageId)
+      if (!target) return state
+      const currentSnapshot = makeSnapshot(state)
+      const savedPages = state.pages.map((p) =>
+        p.id === state.activePageId ? { ...p, snapshot: currentSnapshot } : p,
+      )
+      const snap = target.snapshot
+      return {
+        pages: savedPages,
+        activePageId: pageId,
+        image: snap.image,
+        collage: snap.collage ?? null,
+        selectedCollageCell: snap.collage ? 0 : null,
+        collageZoomEditCell: null,
+        collageLivePreview: null,
+        texts: snap.texts,
+        textGraphics: snap.textGraphics,
+        shapes: snap.shapes,
+        overlayImages: snap.overlayImages ?? [],
+        ungroupedGroupIds: snap.ungroupedGroupIds ?? [],
+        adjustments: { ...snap.adjustments },
+        filter: { ...snap.filter },
+        frame: { ...snap.frame },
+        selectedId: null,
+        isCropping: false,
+        isMosaicMode: false,
+        isCutoutMode: false,
+        history: [],
+        future: [],
+      }
+    }),
+
+  duplicatePage: (pageId) =>
+    set((state) => {
+      const currentSnapshot = makeSnapshot(state)
+      const savedPages = state.pages.map((p) =>
+        p.id === state.activePageId ? { ...p, snapshot: currentSnapshot } : p,
+      )
+      const idx = savedPages.findIndex((p) => p.id === pageId)
+      if (idx === -1) return state
+      const source = savedPages[idx]
+      const newId = `page-${Date.now()}-${savedPages.length + 1}`
+      const copy: EditorPage = {
+        id: newId,
+        label: `Page ${savedPages.length + 1}`,
+        snapshot: {
+          ...source.snapshot,
+          texts: source.snapshot.texts.map((t) => ({ ...t })),
+          textGraphics: source.snapshot.textGraphics.map((g) => ({ ...g })),
+          shapes: source.snapshot.shapes.map((sh) => ({ ...sh })),
+          overlayImages: (source.snapshot.overlayImages ?? []).map((ov) => ({ ...ov })),
+          adjustments: { ...source.snapshot.adjustments },
+          filter: { ...source.snapshot.filter },
+          frame: { ...source.snapshot.frame },
+        },
+      }
+      const nextPages = [...savedPages.slice(0, idx + 1), copy, ...savedPages.slice(idx + 1)]
+      return {
+        pages: nextPages,
+        activePageId: newId,
+        image: copy.snapshot.image,
+        collage: copy.snapshot.collage ?? null,
+        selectedCollageCell: copy.snapshot.collage ? 0 : null,
+        collageZoomEditCell: null,
+        collageLivePreview: null,
+        texts: copy.snapshot.texts,
+        textGraphics: copy.snapshot.textGraphics,
+        shapes: copy.snapshot.shapes,
+        overlayImages: copy.snapshot.overlayImages ?? [],
+        ungroupedGroupIds: copy.snapshot.ungroupedGroupIds ?? [],
+        adjustments: { ...copy.snapshot.adjustments },
+        filter: { ...copy.snapshot.filter },
+        frame: { ...copy.snapshot.frame },
+        selectedId: null,
+        isCropping: false,
+        isMosaicMode: false,
+        isCutoutMode: false,
+        history: [],
+        future: [],
+      }
+    }),
+
+  deletePage: (pageId) =>
+    set((state) => {
+      if (state.pages.length <= 1) return state
+      const currentSnapshot = makeSnapshot(state)
+      const savedPages = state.pages.map((p) =>
+        p.id === state.activePageId ? { ...p, snapshot: currentSnapshot } : p,
+      )
+      const nextPages = savedPages.filter((p) => p.id !== pageId)
+      if (pageId !== state.activePageId) {
+        return { pages: nextPages }
+      }
+      const fallback = nextPages[Math.max(0, nextPages.length - 1)]
+      const snap = fallback.snapshot
+      return {
+        pages: nextPages,
+        activePageId: fallback.id,
+        image: snap.image,
+        collage: snap.collage ?? null,
+        selectedCollageCell: snap.collage ? 0 : null,
+        collageZoomEditCell: null,
+        collageLivePreview: null,
+        texts: snap.texts,
+        textGraphics: snap.textGraphics,
+        shapes: snap.shapes,
+        overlayImages: snap.overlayImages ?? [],
+        ungroupedGroupIds: snap.ungroupedGroupIds ?? [],
+        adjustments: { ...snap.adjustments },
+        filter: { ...snap.filter },
+        frame: { ...snap.frame },
+        selectedId: null,
+        isCropping: false,
+        isMosaicMode: false,
+        isCutoutMode: false,
+        history: [],
+        future: [],
+      }
+    }),
 }))

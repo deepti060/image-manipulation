@@ -156,6 +156,9 @@ export function EditorHeader({
               <option value="webp" className="dark:bg-slate-800">
                 WEBP
               </option>
+              <option value="svg" className="dark:bg-slate-800">
+                SVG
+              </option>
             </select>
             <button
               type="button"

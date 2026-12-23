@@ -1,77 +1,252 @@
 'use client'
 
-import { ChevronDown, ChevronUp, FlaskConical, RotateCcw } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { Check, ChevronDown, ChevronUp, FlaskConical, RotateCcw, X } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
 import {
   generateFilterThumbnails,
   hasPendingAdjustments,
   renderProcessedDataUrl,
 } from '@/lib/imageProcessing/adjustments'
+import { renderCollageImage } from '@/lib/imageProcessing/collage'
 import { FILTER_CATEGORIES } from '@/lib/imageProcessing/filters'
 import { useEditorStore } from '@/store/editorStore'
-import { DEFAULT_ADJUSTMENTS, DEFAULT_FILTER, DEFAULT_FRAME, type FilterCategoryId } from '@/types/editor'
+import {
+  DEFAULT_ADJUSTMENTS,
+  DEFAULT_FILTER,
+  DEFAULT_FRAME,
+  type CollageState,
+  type FilterCategoryId,
+  type FilterSettings,
+} from '@/types/editor'
 import { RangeSlider } from '../ui/RangeSlider'
 
-export function FiltersPanel() {
+export function FiltersPanel({
+  onCloseMobilePanel,
+}: {
+  onCloseMobilePanel?: () => void
+} = {}) {
   const image = useEditorStore((s) => s.image)
+  const collage = useEditorStore((s) => s.collage)
+  const selectedCollageCell = useEditorStore((s) => s.selectedCollageCell)
   const adjustments = useEditorStore((s) => s.adjustments)
   const filter = useEditorStore((s) => s.filter)
   const frame = useEditorStore((s) => s.frame)
   const setFilter = useEditorStore((s) => s.setFilter)
   const resetFilter = useEditorStore((s) => s.resetFilter)
+  const setCollage = useEditorStore((s) => s.setCollage)
   const commitState = useEditorStore((s) => s.commitState)
 
+  const [applyScope, setApplyScope] = useState<'cell' | 'all'>('cell')
   const [thumbState, setThumbState] = useState<{ src: string; map: Record<string, string> }>({
     src: '',
     map: {},
   })
   const [openCategory, setOpenCategory] = useState<FilterCategoryId | null>(null)
+  const [mobileCategory, setMobileCategory] = useState<FilterCategoryId>(FILTER_CATEGORIES[0].id)
   const [applying, setApplying] = useState(false)
   const [applyError, setApplyError] = useState<string | null>(null)
 
-  const thumbnails = image && thumbState.src === image.src ? thumbState.map : {}
+  const renderSeqRef = useRef(0)
+  const previewRafRef = useRef<number | null>(null)
+  const pendingCollageRef = useRef<CollageState | null>(null)
+  const mobileStripRef = useRef<HTMLDivElement | null>(null)
+  const mobileGroupRefs = useRef<Partial<Record<FilterCategoryId, HTMLDivElement | null>>>({})
+  const mobileTabRefs = useRef<Partial<Record<FilterCategoryId, HTMLButtonElement | null>>>({})
+  const programmaticScrollTimerRef = useRef<number | null>(null)
+  const isProgrammaticScrollRef = useRef(false)
+  const scrollSpyRafRef = useRef<number | null>(null)
 
-  // Generate category cover thumbnails once per loaded image
+  const selectedCellPhoto =
+    collage && selectedCollageCell !== null ? (collage.photos[selectedCollageCell] ?? null) : null
+  const isEditingCell = Boolean(selectedCellPhoto && applyScope === 'cell')
+  const activeFilter: FilterSettings = isEditingCell
+    ? (selectedCellPhoto?.filter ?? DEFAULT_FILTER)
+    : filter
+  const previewSourceSrc = isEditingCell ? selectedCellPhoto?.src ?? null : image?.src ?? null
+
+  const thumbnails =
+    previewSourceSrc && thumbState.src === previewSourceSrc ? thumbState.map : {}
+
+  // Generate category cover thumbnails once per target image/cell
   useEffect(() => {
-    if (!image) return
+    if (!previewSourceSrc) return
     let cancelled = false
     const coverIds = ['none', ...FILTER_CATEGORIES.map((c) => c.presets[0].id)]
-    void generateFilterThumbnails(image.src, 72, coverIds).then((thumbs) => {
-      if (!cancelled) setThumbState({ src: image.src, map: thumbs })
+    void generateFilterThumbnails(previewSourceSrc, 72, coverIds).then((thumbs) => {
+      if (!cancelled) setThumbState({ src: previewSourceSrc, map: thumbs })
     })
     return () => {
       cancelled = true
     }
-  }, [image])
+  }, [previewSourceSrc])
 
-  // Lazily generate all effect thumbnails for the opened category
+  // Lazily generate all effect thumbnails for the opened category (desktop) AND active mobile tab + adjacent categories
   useEffect(() => {
-    if (!image || !openCategory) return
-    const category = FILTER_CATEGORIES.find((c) => c.id === openCategory)
-    if (!category) return
-    const currentMap = thumbState.src === image.src ? thumbState.map : {}
-    const missing = category.presets.map((p) => p.id).filter((id) => !currentMap[id])
+    if (!previewSourceSrc) return
+    const targetIds = new Set<string>()
+    if (openCategory) targetIds.add(openCategory)
+    const activeIdx = FILTER_CATEGORIES.findIndex((c) => c.id === mobileCategory)
+    if (activeIdx >= 0) {
+      targetIds.add(FILTER_CATEGORIES[activeIdx].id)
+      if (activeIdx > 0) targetIds.add(FILTER_CATEGORIES[activeIdx - 1].id)
+      if (activeIdx < FILTER_CATEGORIES.length - 1) targetIds.add(FILTER_CATEGORIES[activeIdx + 1].id)
+    }
+    const currentMap = thumbState.src === previewSourceSrc ? thumbState.map : {}
+    const missing = Array.from(targetIds)
+      .flatMap((id) => FILTER_CATEGORIES.find((c) => c.id === id)?.presets.map((p) => p.id) ?? [])
+      .filter((id) => !currentMap[id])
     if (missing.length === 0) return
 
     let cancelled = false
-    void generateFilterThumbnails(image.src, 76, missing).then((thumbs) => {
+    void generateFilterThumbnails(previewSourceSrc, 76, Array.from(new Set(missing))).then((thumbs) => {
       if (!cancelled) {
         setThumbState((prev) => ({
-          src: image.src,
-          map: prev.src === image.src ? { ...prev.map, ...thumbs } : thumbs,
+          src: previewSourceSrc,
+          map: prev.src === previewSourceSrc ? { ...prev.map, ...thumbs } : thumbs,
         }))
       }
     })
     return () => {
       cancelled = true
     }
-  }, [image, openCategory, thumbState])
+  }, [previewSourceSrc, openCategory, mobileCategory, thumbState])
+
+  // Keep the active mobile filter tab scrolled into view as user scrolls filters
+  useEffect(() => {
+    const tabEl = mobileTabRefs.current[mobileCategory]
+    if (!tabEl) return
+    tabEl.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' })
+  }, [mobileCategory])
+
+  useEffect(() => {
+    return () => {
+      if (programmaticScrollTimerRef.current !== null) {
+        window.clearTimeout(programmaticScrollTimerRef.current)
+      }
+      if (scrollSpyRafRef.current !== null) {
+        cancelAnimationFrame(scrollSpyRafRef.current)
+      }
+    }
+  }, [])
+
+  const handleMobileTabClick = (categoryId: FilterCategoryId) => {
+    setMobileCategory(categoryId)
+    const strip = mobileStripRef.current
+    const group = mobileGroupRefs.current[categoryId]
+    if (!strip || !group) return
+
+    isProgrammaticScrollRef.current = true
+    if (programmaticScrollTimerRef.current !== null) {
+      window.clearTimeout(programmaticScrollTimerRef.current)
+    }
+    const targetLeft = categoryId === FILTER_CATEGORIES[0].id ? 0 : Math.max(0, group.offsetLeft - 4)
+    strip.scrollTo({ left: targetLeft, behavior: 'smooth' })
+    programmaticScrollTimerRef.current = window.setTimeout(() => {
+      isProgrammaticScrollRef.current = false
+      programmaticScrollTimerRef.current = null
+    }, 550)
+  }
+
+  const handleMobileFilterScroll = () => {
+    if (isProgrammaticScrollRef.current) return
+    if (scrollSpyRafRef.current !== null) return
+    scrollSpyRafRef.current = requestAnimationFrame(() => {
+      scrollSpyRafRef.current = null
+      const strip = mobileStripRef.current
+      if (!strip) return
+      const marker = strip.scrollLeft + Math.min(84, strip.clientWidth * 0.25)
+      let currentCat = FILTER_CATEGORIES[0].id
+      for (const category of FILTER_CATEGORIES) {
+        const group = mobileGroupRefs.current[category.id]
+        if (!group) continue
+        if (group.offsetLeft <= marker) {
+          currentCat = category.id
+        } else {
+          break
+        }
+      }
+      setMobileCategory((prev) => (prev === currentCat ? prev : currentCat))
+    })
+  }
+
+  const commitCellCollage = (nextCollage: CollageState, recordHistory = true, preview = false) => {
+    const seq = ++renderSeqRef.current
+    void renderCollageImage(nextCollage, preview ? { preview: true } : undefined).then((rendered) => {
+      if (seq !== renderSeqRef.current) return
+      setCollage(nextCollage, rendered, recordHistory)
+    })
+  }
+
+  const updateCellFilter = (
+    partial: Partial<FilterSettings>,
+    recordHistory = true,
+    preview = false,
+  ) => {
+    if (!collage || selectedCollageCell === null || !selectedCellPhoto) return
+    const nextFilter: FilterSettings = {
+      ...(selectedCellPhoto.filter ?? DEFAULT_FILTER),
+      ...partial,
+    }
+    const nextCollage: CollageState = {
+      ...collage,
+      photos: {
+        ...collage.photos,
+        [selectedCollageCell]: {
+          ...selectedCellPhoto,
+          filter: nextFilter,
+        },
+      },
+    }
+    if (preview) {
+      pendingCollageRef.current = nextCollage
+      if (previewRafRef.current !== null) return
+      previewRafRef.current = requestAnimationFrame(() => {
+        previewRafRef.current = null
+        const latest = pendingCollageRef.current
+        if (!latest) return
+        commitCellCollage(latest, false, true)
+      })
+      return
+    }
+    commitCellCollage(nextCollage, recordHistory, false)
+  }
+
+  const handleSelectPreset = (presetId: string) => {
+    const nextIntensity = activeFilter.preset === 'none' ? 100 : activeFilter.intensity
+    if (isEditingCell) {
+      updateCellFilter({ preset: presetId, intensity: nextIntensity }, true, false)
+    } else {
+      setFilter({ preset: presetId, intensity: nextIntensity })
+    }
+  }
+
+  const handleResetActiveFilter = () => {
+    if (isEditingCell) {
+      updateCellFilter({ preset: 'none', intensity: 100 }, true, false)
+    } else {
+      resetFilter()
+    }
+  }
 
   const handleToggleCategory = (id: FilterCategoryId) => {
     setOpenCategory((prev) => (prev === id ? null : id))
   }
 
   const handleApply = async () => {
+    if (isEditingCell) {
+      if (!collage || selectedCollageCell === null || !selectedCellPhoto || applying) return
+      setApplying(true)
+      setApplyError(null)
+      try {
+        await commitCellCollage(collage, true, false)
+      } catch {
+        setApplyError('Could not apply this effect. Try again or use a smaller image.')
+      } finally {
+        setApplying(false)
+      }
+      return
+    }
+
     if (!image || !hasPendingAdjustments(adjustments, filter, frame) || applying) return
     setApplying(true)
     setApplyError(null)
@@ -99,15 +274,203 @@ export function FiltersPanel() {
 
   return (
     <div className="flex flex-col gap-3">
-      {applyError && <p role="alert" className="text-xs text-rose-600 dark:text-rose-300">{applyError}</p>}
-      <div className="flex items-center justify-between">
-        <h2 className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-          Effects
-        </h2>
-        {filter.preset !== 'none' && (
+      {applyError && (
+        <p role="alert" className="text-xs text-rose-600 dark:text-rose-300">
+          {applyError}
+        </p>
+      )}
+
+      {/* MOBILE (< md): Compact Fotor-style Horizontal Filter Browser */}
+      <div className="flex flex-col gap-2.5 md:hidden">
+        <div className="flex items-center justify-between px-0.5">
           <button
             type="button"
-            onClick={resetFilter}
+            onClick={() => {
+              if (activeFilter.preset !== 'none') handleResetActiveFilter()
+              else onCloseMobilePanel?.()
+            }}
+            aria-label={activeFilter.preset !== 'none' ? 'Reset filter' : 'Close filters panel'}
+            className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-full text-slate-500 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"
+          >
+            <X className="h-4 w-4" />
+          </button>
+          <div className="flex items-center gap-1.5">
+            <span className="text-xs font-bold text-slate-800 dark:text-slate-100">Filters</span>
+            {selectedCellPhoto && selectedCollageCell !== null && (
+              <span className="rounded-full bg-teal-50 px-1.5 py-0.5 text-[9.5px] font-semibold text-teal-700 dark:bg-teal-500/15 dark:text-teal-300">
+                {isEditingCell ? `#${selectedCollageCell + 1}` : 'All'}
+              </span>
+            )}
+          </div>
+          <button
+            type="button"
+            disabled={activeFilter.preset === 'none' || applying}
+            onClick={() => void handleApply()}
+            aria-label="Apply filter"
+            className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-full bg-teal-600 text-white transition hover:bg-teal-700 disabled:opacity-35"
+          >
+            <Check className="h-4 w-4" />
+          </button>
+        </div>
+
+        {activeFilter.preset !== 'none' && (
+          <RangeSlider
+            id="mob-filter-intensity"
+            label="Intensity"
+            min={0}
+            max={100}
+            value={activeFilter.intensity}
+            defaultValue={100}
+            unit="%"
+            onInteractionEnd={() => {
+              if (isEditingCell && pendingCollageRef.current) {
+                const latest = pendingCollageRef.current
+                pendingCollageRef.current = null
+                commitCellCollage(latest, true, false)
+              }
+            }}
+            onChange={(val) => {
+              if (isEditingCell) updateCellFilter({ intensity: val }, false, true)
+              else setFilter({ intensity: val })
+            }}
+            onReset={() => {
+              if (isEditingCell) updateCellFilter({ intensity: 100 }, true, false)
+              else setFilter({ intensity: 100 })
+            }}
+          />
+        )}
+
+        <div className="no-scrollbar flex items-center gap-3 overflow-x-auto border-b border-slate-100 pb-1.5 dark:border-slate-800">
+          {FILTER_CATEGORIES.map((category) => {
+            const isTabActive = mobileCategory === category.id
+            return (
+              <button
+                key={category.id}
+                ref={(el) => {
+                  mobileTabRefs.current[category.id] = el
+                }}
+                type="button"
+                onClick={() => handleMobileTabClick(category.id)}
+                className={`relative shrink-0 cursor-pointer pb-1 text-[11px] font-semibold transition ${
+                  isTabActive
+                    ? 'text-teal-600 dark:text-teal-400'
+                    : 'text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200'
+                }`}
+              >
+                {category.label}
+                {isTabActive && (
+                  <span className="absolute right-0 -bottom-[7px] left-0 h-0.5 rounded-full bg-teal-600 dark:bg-teal-400" />
+                )}
+              </button>
+            )
+          })}
+        </div>
+
+        <div
+          ref={mobileStripRef}
+          onScroll={handleMobileFilterScroll}
+          className="no-scrollbar relative flex items-start gap-2 overflow-x-auto pb-1"
+        >
+          <button
+            type="button"
+            onClick={handleResetActiveFilter}
+            className={`flex w-16 shrink-0 cursor-pointer flex-col overflow-hidden rounded-lg border transition ${
+              activeFilter.preset === 'none'
+                ? 'border-teal-500 ring-2 ring-teal-500/30'
+                : 'border-slate-200 dark:border-slate-700'
+            }`}
+          >
+            <div className="aspect-square w-full overflow-hidden bg-slate-100 dark:bg-slate-800">
+              {thumbnails.none ? (
+                <img src={thumbnails.none} alt="Original" className="h-full w-full object-cover" />
+              ) : (
+                <div className="h-full w-full bg-slate-200 dark:bg-slate-700" />
+              )}
+            </div>
+            <span
+              className={`truncate px-1 py-1 text-center text-[10px] font-semibold ${
+                activeFilter.preset === 'none'
+                  ? 'bg-teal-600 text-white'
+                  : 'bg-white text-slate-700 dark:bg-slate-800 dark:text-slate-300'
+              }`}
+            >
+              Original
+            </span>
+          </button>
+
+          {FILTER_CATEGORIES.map((category, catIdx) => (
+            <div
+              key={category.id}
+              ref={(el) => {
+                mobileGroupRefs.current[category.id] = el
+              }}
+              data-category-id={category.id}
+              className="flex shrink-0 items-start gap-2"
+            >
+              {catIdx > 0 && (
+                <span
+                  aria-hidden="true"
+                  className="mt-2 h-14 w-px shrink-0 rounded-full bg-slate-200 dark:bg-slate-700"
+                />
+              )}
+              {category.presets.map((preset) => {
+                const isSelected = activeFilter.preset === preset.id
+                const thumbSrc = thumbnails[preset.id]
+                return (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    onClick={() => {
+                      setMobileCategory(category.id)
+                      handleSelectPreset(preset.id)
+                    }}
+                    className={`flex w-16 shrink-0 cursor-pointer flex-col overflow-hidden rounded-lg border transition ${
+                      isSelected
+                        ? 'border-teal-500 ring-2 ring-teal-500/30'
+                        : 'border-slate-200 dark:border-slate-700'
+                    }`}
+                  >
+                    <div className="aspect-square w-full overflow-hidden bg-slate-100 dark:bg-slate-800">
+                      {thumbSrc ? (
+                        <img src={thumbSrc} alt={preset.label} className="h-full w-full object-cover" />
+                      ) : (
+                        <div className="h-full w-full animate-pulse bg-slate-200 dark:bg-slate-700" />
+                      )}
+                    </div>
+                    <span
+                      className={`truncate px-1 py-1 text-center text-[10px] font-semibold ${
+                        isSelected
+                          ? 'bg-teal-600 text-white'
+                          : 'bg-white text-slate-700 dark:bg-slate-800 dark:text-slate-300'
+                      }`}
+                    >
+                      {preset.label}
+                    </span>
+                  </button>
+                )
+              })}
+            </div>
+          ))}
+        </div>
+      </div>
+
+      {/* DESKTOP (md+): Existing Category Accordion List */}
+      <div className="hidden flex-col gap-3 md:flex">
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex items-center gap-1.5">
+          <h2 className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+            Effects
+          </h2>
+          {selectedCellPhoto && selectedCollageCell !== null && (
+            <span className="rounded-full bg-teal-50 px-2 py-0.5 text-[10px] font-semibold text-teal-700 dark:bg-teal-500/15 dark:text-teal-300">
+              {isEditingCell ? `Photo #${selectedCollageCell + 1}` : 'All'}
+            </span>
+          )}
+        </div>
+        {activeFilter.preset !== 'none' && (
+          <button
+            type="button"
+            onClick={handleResetActiveFilter}
             className="flex cursor-pointer items-center gap-1 text-[11px] font-medium text-slate-500 transition hover:text-teal-600 dark:text-slate-400 dark:hover:text-teal-400"
           >
             <RotateCcw className="h-3 w-3" />
@@ -116,11 +479,39 @@ export function FiltersPanel() {
         )}
       </div>
 
-      {/* Category Dropdown List (all closed initially, click one to open its effects) */}
+      {/* Scope switcher when a collage/template cell photo is selected */}
+      {selectedCellPhoto && selectedCollageCell !== null && (
+        <div className="grid grid-cols-2 gap-1 rounded-lg border border-slate-200 bg-slate-50 p-1 dark:border-slate-700 dark:bg-slate-900/60">
+          <button
+            type="button"
+            onClick={() => setApplyScope('cell')}
+            className={`cursor-pointer rounded-md py-1 text-[11px] font-semibold transition ${
+              isEditingCell
+                ? 'bg-teal-600 text-white shadow-2xs'
+                : 'text-slate-600 hover:bg-white dark:text-slate-300 dark:hover:bg-slate-800'
+            }`}
+          >
+            Photo #{selectedCollageCell + 1} Only
+          </button>
+          <button
+            type="button"
+            onClick={() => setApplyScope('all')}
+            className={`cursor-pointer rounded-md py-1 text-[11px] font-semibold transition ${
+              !isEditingCell
+                ? 'bg-teal-600 text-white shadow-2xs'
+                : 'text-slate-600 hover:bg-white dark:text-slate-300 dark:hover:bg-slate-800'
+            }`}
+          >
+            Whole Canvas
+          </button>
+        </div>
+      )}
+
+      {/* Category Dropdown List */}
       <div className="flex flex-col gap-2">
         {FILTER_CATEGORIES.map((category) => {
           const isOpen = openCategory === category.id
-          const hasSelectedInCategory = category.presets.some((p) => p.id === filter.preset)
+          const hasSelectedInCategory = category.presets.some((p) => p.id === activeFilter.preset)
           const coverThumb = thumbnails[category.presets[0].id]
 
           return (
@@ -137,7 +528,7 @@ export function FiltersPanel() {
                   <div className="h-8 w-8 shrink-0 overflow-hidden rounded-md bg-slate-100 dark:bg-slate-800">
                     {coverThumb ? (
                       <img src={coverThumb} alt="" className="h-full w-full object-cover" />
-                    ) : image ? (
+                    ) : previewSourceSrc ? (
                       <div className="h-full w-full animate-pulse bg-slate-200 dark:bg-slate-700" />
                     ) : (
                       <div className="flex h-full w-full items-center justify-center bg-slate-100 text-slate-400 dark:bg-slate-800 dark:text-slate-500">
@@ -168,18 +559,13 @@ export function FiltersPanel() {
                 <div className="flex flex-col gap-3 border-t border-slate-100 p-2.5 dark:border-slate-800">
                   <div className="grid grid-cols-3 gap-1.5">
                     {category.presets.map((preset) => {
-                      const isSelected = filter.preset === preset.id
+                      const isSelected = activeFilter.preset === preset.id
                       const thumbSrc = thumbnails[preset.id]
                       return (
                         <button
                           key={preset.id}
                           type="button"
-                          onClick={() =>
-                            setFilter({
-                              preset: preset.id,
-                              intensity: filter.preset === 'none' ? 100 : filter.intensity,
-                            })
-                          }
+                          onClick={() => handleSelectPreset(preset.id)}
                           className={`group flex cursor-pointer flex-col overflow-hidden rounded-lg border text-left transition ${
                             isSelected
                               ? 'border-teal-500 ring-2 ring-teal-500/30'
@@ -193,7 +579,7 @@ export function FiltersPanel() {
                                 alt={preset.label}
                                 className="h-full w-full object-cover transition duration-200 group-hover:scale-105"
                               />
-                            ) : image ? (
+                            ) : previewSourceSrc ? (
                               <div className="h-full w-full animate-pulse bg-slate-200 dark:bg-slate-700" />
                             ) : (
                               <div className="flex h-full w-full items-center justify-center bg-slate-100 text-slate-400 dark:bg-slate-800 dark:text-slate-500">
@@ -222,11 +608,30 @@ export function FiltersPanel() {
                         label="Intensity"
                         min={0}
                         max={100}
-                        value={filter.intensity}
+                        value={activeFilter.intensity}
                         defaultValue={100}
                         unit="%"
-                        onChange={(val) => setFilter({ intensity: val })}
-                        onReset={() => setFilter({ intensity: 100 })}
+                        onInteractionEnd={() => {
+                          if (isEditingCell && pendingCollageRef.current) {
+                            const latest = pendingCollageRef.current
+                            pendingCollageRef.current = null
+                            commitCellCollage(latest, true, false)
+                          }
+                        }}
+                        onChange={(val) => {
+                          if (isEditingCell) {
+                            updateCellFilter({ intensity: val }, false, true)
+                          } else {
+                            setFilter({ intensity: val })
+                          }
+                        }}
+                        onReset={() => {
+                          if (isEditingCell) {
+                            updateCellFilter({ intensity: 100 }, true, false)
+                          } else {
+                            setFilter({ intensity: 100 })
+                          }
+                        }}
                       />
                       <div className="grid grid-cols-2 gap-2">
                         <button
@@ -239,7 +644,7 @@ export function FiltersPanel() {
                         </button>
                         <button
                           type="button"
-                          onClick={resetFilter}
+                          onClick={handleResetActiveFilter}
                           className="cursor-pointer rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
                         >
                           Cancel
@@ -252,6 +657,7 @@ export function FiltersPanel() {
             </div>
           )
         })}
+      </div>
       </div>
     </div>
   )

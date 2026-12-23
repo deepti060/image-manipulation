@@ -5,10 +5,10 @@ import {
   AlignLeft,
   AlignRight,
   ArrowDown,
+  ArrowLeftRight,
   ArrowUp,
   Bold,
   Crop,
-  FilePlus2,
   FlaskConical,
   FlipHorizontal2,
   Frame,
@@ -16,9 +16,13 @@ import {
   Italic,
   Layers,
   LayoutGrid,
+  Maximize,
   Minus,
+  Minimize,
   Move,
   Plus,
+  RotateCcw,
+  RotateCw,
   Search,
   Shapes,
   SlidersHorizontal,
@@ -27,7 +31,7 @@ import {
   Upload,
   X,
 } from 'lucide-react'
-import { useMemo, useRef, useState, type ChangeEvent } from 'react'
+import { useMemo, useRef, useState, type ChangeEvent, type DragEvent } from 'react'
 import {
   materializeTemplateTexts,
   STATIC_COLLAGE_TEMPLATES,
@@ -35,24 +39,31 @@ import {
   type StaticTemplateCategory,
 } from '@/lib/collageTemplates'
 import {
-  BLANK_TEMPLATE_PRESETS,
   createBlankCanvasImage,
   IMAGE_FILE_ACCEPT,
   isSupportedImageFile,
   readFileAsDataUrl,
   SUPPORTED_FORMATS_LABEL,
 } from '@/lib/imageFiles'
-import { renderCollageImage } from '@/lib/imageProcessing/collage'
+import {
+  COLLAGE_CELL_DRAG_MIME,
+  createCollageCellPhoto,
+  renderCollageImage,
+  setAllPhotosFitMode,
+  swapCollagePhotos,
+} from '@/lib/imageProcessing/collage'
 import { loadHtmlImage } from '@/lib/imageProcessing/transforms'
 import { FONT_FAMILIES } from '@/lib/textTemplates'
 import { useEditorStore } from '@/store/editorStore'
 import type {
   CollageCellPhoto,
   CollageState,
+  EditorSnapshot,
   EditorTab,
   OverlayImageObject,
 } from '@/types/editor'
 import { RangeSlider } from '../ui/RangeSlider'
+import { ConfirmDiscardModal } from '../ui/ConfirmDiscardModal'
 
 export type MobileTemplatesDrawerTab = 'browse' | 'edit' | 'tools'
 
@@ -71,7 +82,15 @@ const CATEGORY_TABS: Array<{ id: StaticTemplateCategory; label: string }> = [
   { id: 'retro', label: 'Retro' },
 ]
 
-const BLANK_BG_SWATCHES = ['#ffffff', '#0f172a', '#f8fafc', '#fef3c7', '#ecfdf5', '#fdf2f5', '#0d9488']
+const TEMPLATE_BG_SWATCHES = [
+  '#fdf2f5',
+  '#ffffff',
+  '#0f172a',
+  '#fef3c7',
+  '#ecfdf5',
+  '#eff6ff',
+  '#f3e8ff',
+]
 
 const QUICK_TOOL_LINKS: Array<{ id: EditorTab; label: string; Icon: typeof Crop }> = [
   { id: 'crop', label: 'Crop', Icon: Crop },
@@ -227,6 +246,7 @@ export function TemplatesPanel({
 }: TemplatesPanelProps) {
   const image = useEditorStore((s) => s.image)
   const collage = useEditorStore((s) => s.collage)
+  const selectedCollageCell = useEditorStore((s) => s.selectedCollageCell)
   const texts = useEditorStore((s) => s.texts)
   const textDraft = useEditorStore((s) => s.textDraft)
   const overlayImages = useEditorStore((s) => s.overlayImages) ?? EMPTY_OVERLAYS
@@ -235,10 +255,13 @@ export function TemplatesPanel({
 
   const loadImage = useEditorStore((s) => s.loadImage)
   const commitState = useEditorStore((s) => s.commitState)
+  const pushHistorySnapshot = useEditorStore((s) => s.pushHistorySnapshot)
   const setCollage = useEditorStore((s) => s.setCollage)
   const setActiveTab = useEditorStore((s) => s.setActiveTab)
   const setSelectedId = useEditorStore((s) => s.setSelectedId)
   const setSelectedCollageCell = useEditorStore((s) => s.setSelectedCollageCell)
+  const setCollageLivePreview = useEditorStore((s) => s.setCollageLivePreview)
+  const collageLivePreview = useEditorStore((s) => s.collageLivePreview)
   const setTemplateLoading = useEditorStore((s) => s.setTemplateLoading)
   const setTemplatePhotoEditMode = useEditorStore((s) => s.setTemplatePhotoEditMode)
   const addText = useEditorStore((s) => s.addText)
@@ -252,16 +275,21 @@ export function TemplatesPanel({
   const [category, setCategory] = useState<StaticTemplateCategory>('all')
   const [loadingId, setLoadingId] = useState<string | null>(null)
   const [panelError, setPanelError] = useState<string | null>(null)
-  const [showBlankCreator, setShowBlankCreator] = useState(false)
-  const [blankWidth, setBlankWidth] = useState(1080)
-  const [blankHeight, setBlankHeight] = useState(1080)
-  const [blankBg, setBlankBg] = useState('#ffffff')
+  const [swapSourceCell, setSwapSourceCell] = useState<number | null>(null)
+  const [draggingCell, setDraggingCell] = useState<number | null>(null)
+  const [dragOverCell, setDragOverCell] = useState<number | null>(null)
+  const [pendingTemplateSwitch, setPendingTemplateSwitch] = useState<StaticCollageTemplate | null>(null)
 
   const singleFileInputRef = useRef<HTMLInputElement | null>(null)
   const multiFileInputRef = useRef<HTMLInputElement | null>(null)
   const ownTemplateInputRef = useRef<HTMLInputElement | null>(null)
   const overlayImageInputRef = useRef<HTMLInputElement | null>(null)
   const targetCellRef = useRef<number>(0)
+  const sliderSnapshotRef = useRef<EditorSnapshot | null>(null)
+  const renderSeqRef = useRef(0)
+  const bgRafRef = useRef<number | null>(null)
+  const pendingBgRef = useRef<CollageState | null>(null)
+  const pendingZoomRef = useRef<{ cellIndex: number; photo: CollageCellPhoto } | null>(null)
 
   const filteredTemplates = useMemo(() => {
     const q = searchQuery.trim().toLowerCase()
@@ -282,7 +310,7 @@ export function TemplatesPanel({
 
   const selectedOverlay = overlayImages.find((item) => item.id === selectedId) ?? null
 
-  const handleApplyTemplate = async (tpl: StaticCollageTemplate) => {
+  const applyTemplateNow = async (tpl: StaticCollageTemplate) => {
     if (loadingId) return
     setLoadingId(tpl.id)
     setPanelError(null)
@@ -295,18 +323,7 @@ export function TemplatesPanel({
           const src = tpl.defaultPhotoSrcs[idx % tpl.defaultPhotoSrcs.length]
           try {
             const img = await loadHtmlImage(src)
-            photos[idx] = {
-              src,
-              naturalWidth: img.naturalWidth,
-              naturalHeight: img.naturalHeight,
-              scale: 1,
-              offsetX: 0,
-              offsetY: 0,
-              rotation: 0,
-              fitMode: 'cover',
-              flipX: false,
-              flipY: false,
-            }
+            photos[idx] = createCollageCellPhoto(src, img.naturalWidth, img.naturalHeight, 'cover')
           } catch {
             // Skip if sample image fails
           }
@@ -346,6 +363,17 @@ export function TemplatesPanel({
     }
   }
 
+  const handleApplyTemplate = async (tpl: StaticCollageTemplate) => {
+    if (collage?.activeStaticTemplateId === tpl.id) return
+    const hasExistingEdits =
+      Boolean(collage) || texts.length > 0 || overlayImages.length > 0
+    if (hasExistingEdits) {
+      setPendingTemplateSwitch(tpl)
+      return
+    }
+    await applyTemplateNow(tpl)
+  }
+
   const handleUploadOwnTemplate = async (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0]
     e.target.value = ''
@@ -359,22 +387,18 @@ export function TemplatesPanel({
       const src = await readFileAsDataUrl(file)
       if (!src) throw new Error('Empty image')
       const img = await loadHtmlImage(src)
-      loadImage({ src, width: img.naturalWidth, height: img.naturalHeight }, Boolean(image))
-      setShowBlankCreator(false)
+      loadImage(
+        {
+          src,
+          width: Math.max(1, img.naturalWidth || 800),
+          height: Math.max(1, img.naturalHeight || 800),
+        },
+        Boolean(image),
+      )
       onTemplateAppliedMobile?.()
     } catch {
-      setPanelError('Could not open this template image. Try PNG, JPG, WEBP, SVG, or GIF.')
+      setPanelError('Could not open this template image. Try PNG, JPG, SVG, WEBP, or GIF.')
     }
-  }
-
-  const handleCreateBlankTemplate = () => {
-    const w = Math.min(4096, Math.max(100, Number(blankWidth) || 1080))
-    const h = Math.min(4096, Math.max(100, Number(blankHeight) || 1080))
-    const blank = createBlankCanvasImage(w, h, blankBg)
-    setPanelError(null)
-    loadImage(blank, Boolean(image))
-    setShowBlankCreator(false)
-    onTemplateAppliedMobile?.()
   }
 
   const handleAddTemplateText = () => {
@@ -468,18 +492,7 @@ export function TemplatesPanel({
           const src = await readFileAsDataUrl(file)
           if (!src) return null
           const img = await loadHtmlImage(src)
-          return {
-            src,
-            naturalWidth: img.naturalWidth,
-            naturalHeight: img.naturalHeight,
-            scale: 1,
-            offsetX: 0,
-            offsetY: 0,
-            rotation: 0,
-            fitMode: 'cover',
-            flipX: false,
-            flipY: false,
-          } satisfies CollageCellPhoto
+          return createCollageCellPhoto(src, img.naturalWidth, img.naturalHeight, 'cover')
         } catch {
           return null
         }
@@ -505,7 +518,191 @@ export function TemplatesPanel({
 
     const nextCollage = { ...collage, photos: nextPhotos }
     const rendered = await renderCollageImage(nextCollage)
+    setSelectedCollageCell(startIdx)
     setCollage(nextCollage, rendered, true)
+  }
+
+  const updateTemplateBgColor = (hex: string, recordHistory = true, preview = false) => {
+    if (!collage) return
+    const nextCollage: CollageState = { ...collage, borderColor: hex }
+    if (preview) {
+      pendingBgRef.current = nextCollage
+      if (bgRafRef.current !== null) return
+      bgRafRef.current = requestAnimationFrame(() => {
+        bgRafRef.current = null
+        const latest = pendingBgRef.current
+        if (!latest) return
+        const seq = ++renderSeqRef.current
+        void renderCollageImage(latest, { preview: true }).then((rendered) => {
+          if (seq !== renderSeqRef.current) return
+          setCollage(latest, rendered, false)
+        })
+      })
+      return
+    }
+    if (bgRafRef.current !== null) {
+      cancelAnimationFrame(bgRafRef.current)
+      bgRafRef.current = null
+    }
+    pendingBgRef.current = null
+    const seq = ++renderSeqRef.current
+    void renderCollageImage(nextCollage).then((rendered) => {
+      if (seq !== renderSeqRef.current) return
+      setCollage(nextCollage, rendered, recordHistory)
+    })
+  }
+
+  const updateTemplateCellPhoto = (
+    cellIndex: number,
+    updater: (prev: CollageCellPhoto) => CollageCellPhoto,
+    recordHistory = true,
+  ) => {
+    if (!collage || !collage.photos[cellIndex]) return
+    const nextCollage = {
+      ...collage,
+      photos: {
+        ...collage.photos,
+        [cellIndex]: updater(collage.photos[cellIndex]),
+      },
+    }
+    const seq = ++renderSeqRef.current
+    void renderCollageImage(nextCollage).then((rendered) => {
+      if (seq !== renderSeqRef.current) return
+      setCollage(nextCollage, rendered, recordHistory)
+      requestAnimationFrame(() => {
+        if (seq === renderSeqRef.current) setCollageLivePreview(null)
+      })
+    })
+  }
+
+  const endZoomSlider = () => {
+    const draft = pendingZoomRef.current
+    pendingZoomRef.current = null
+    if (draft && collage) {
+      const nextCollage = {
+        ...collage,
+        photos: {
+          ...collage.photos,
+          [draft.cellIndex]: draft.photo,
+        },
+      }
+      if (sliderSnapshotRef.current) {
+        pushHistorySnapshot(sliderSnapshotRef.current)
+        sliderSnapshotRef.current = null
+      }
+      const seq = ++renderSeqRef.current
+      void renderCollageImage(nextCollage).then((rendered) => {
+        if (seq !== renderSeqRef.current) return
+        setCollage(nextCollage, rendered, false)
+        requestAnimationFrame(() => {
+          if (seq === renderSeqRef.current) setCollageLivePreview(null)
+        })
+      })
+      return
+    }
+    endSliderSnapshot()
+  }
+
+  const handleTemplateSlotClick = (idx: number) => {
+    if (!collage) return
+    if (swapSourceCell !== null) {
+      if (swapSourceCell !== idx) {
+        const nextPhotos = swapCollagePhotos(collage.photos, swapSourceCell, idx)
+        const nextCollage = { ...collage, photos: nextPhotos }
+        void renderCollageImage(nextCollage).then((rendered) => {
+          setSelectedCollageCell(idx)
+          setCollage(nextCollage, rendered, true)
+        })
+      }
+      setSwapSourceCell(null)
+      return
+    }
+    setSelectedCollageCell(idx)
+    if (!collage.photos[idx]) {
+      targetCellRef.current = idx
+      singleFileInputRef.current?.click()
+    }
+  }
+
+  const handleTemplateSlotDragStart = (e: DragEvent<HTMLButtonElement>, idx: number) => {
+    if (!collage?.photos[idx]) {
+      e.preventDefault()
+      return
+    }
+    setDraggingCell(idx)
+    setSwapSourceCell(null)
+    e.dataTransfer.effectAllowed = 'move'
+    e.dataTransfer.setData(COLLAGE_CELL_DRAG_MIME, String(idx))
+  }
+
+  const handleTemplateSlotDragOver = (e: DragEvent<HTMLButtonElement>, idx: number) => {
+    e.preventDefault()
+    e.stopPropagation()
+    const isInternal = Array.from(e.dataTransfer.types).includes(COLLAGE_CELL_DRAG_MIME)
+    e.dataTransfer.dropEffect = isInternal ? 'move' : 'copy'
+    if (dragOverCell !== idx) setDragOverCell(idx)
+  }
+
+  const handleTemplateSlotDrop = (e: DragEvent<HTMLButtonElement>, targetIdx: number) => {
+    e.preventDefault()
+    e.stopPropagation()
+    setDragOverCell(null)
+    const sourceRaw = e.dataTransfer.getData(COLLAGE_CELL_DRAG_MIME)
+    setDraggingCell(null)
+
+    if (sourceRaw !== '' && collage) {
+      const sourceIdx = Number(sourceRaw)
+      if (Number.isInteger(sourceIdx) && sourceIdx >= 0 && sourceIdx !== targetIdx) {
+        const nextPhotos = swapCollagePhotos(collage.photos, sourceIdx, targetIdx)
+        const nextCollage = { ...collage, photos: nextPhotos }
+        void renderCollageImage(nextCollage).then((rendered) => {
+          setSelectedCollageCell(targetIdx)
+          setCollage(nextCollage, rendered, true)
+        })
+      }
+      return
+    }
+
+    if (e.dataTransfer.files?.length) {
+      void handleReplaceFiles(e.dataTransfer.files, targetIdx, false)
+    }
+  }
+
+  const activeTemplateCell =
+    activeStaticTpl &&
+    collage &&
+    selectedCollageCell !== null &&
+    selectedCollageCell < activeStaticTpl.cells.length
+      ? selectedCollageCell
+      : activeStaticTpl && collage
+        ? 0
+        : null
+  const activeTemplatePhoto =
+    collage && activeTemplateCell !== null ? (collage.photos[activeTemplateCell] ?? null) : null
+  const hasAnyTemplateContain = collage
+    ? Object.values(collage.photos).some((p) => p.fitMode === 'contain')
+    : false
+
+  const startSliderSnapshot = () => {
+    const s = useEditorStore.getState()
+    sliderSnapshotRef.current = {
+      image: s.image,
+      collage: s.collage,
+      texts: s.texts,
+      textGraphics: s.textGraphics,
+      shapes: s.shapes,
+      overlayImages: s.overlayImages ?? [],
+      ungroupedGroupIds: s.ungroupedGroupIds,
+      adjustments: { ...s.adjustments },
+      filter: { ...s.filter },
+      frame: { ...s.frame },
+    }
+  }
+  const endSliderSnapshot = () => {
+    if (sliderSnapshotRef.current) {
+      pushHistorySnapshot(sliderSnapshotRef.current)
+      sliderSnapshotRef.current = null
+    }
   }
 
   const hasEditableContent = Boolean(activeStaticTpl && collage) || texts.length > 0 || Boolean(image)
@@ -570,158 +767,20 @@ export function TemplatesPanel({
         </div>
       )}
 
-      {/* BROWSE SECTION: Upload Own Template, Blank Scratch, Search, Categories, Curated Grid */}
+      {/* BROWSE SECTION: Upload Own Template, Search, Categories, Curated Grid */}
       <div
         className={`${
           mobileSection === 'browse' ? 'flex' : 'hidden md:flex'
         } flex-col gap-3`}
       >
-        <div className="grid grid-cols-2 gap-1.5">
-          <button
-            type="button"
-            onClick={() => ownTemplateInputRef.current?.click()}
-            className="flex cursor-pointer items-center justify-center gap-1.5 rounded-lg bg-teal-600 px-2.5 py-2 text-[11px] font-semibold text-white shadow-xs transition hover:bg-teal-700"
-          >
-            <Upload className="h-3.5 w-3.5 shrink-0" />
-            <span className="truncate">Upload Template</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setShowBlankCreator((v) => !v)}
-            className={`flex cursor-pointer items-center justify-center gap-1.5 rounded-lg border px-2.5 py-2 text-[11px] font-semibold transition ${
-              showBlankCreator
-                ? 'border-teal-500 bg-teal-50 text-teal-700 dark:bg-teal-500/15 dark:text-teal-300'
-                : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700'
-            }`}
-          >
-            <FilePlus2 className="h-3.5 w-3.5 shrink-0 text-teal-600 dark:text-teal-400" />
-            <span className="truncate">Blank Canvas</span>
-          </button>
-        </div>
-
-        <p className="-mt-1.5 text-center text-[10px] text-slate-400 dark:text-slate-500">
-          Supports {SUPPORTED_FORMATS_LABEL}
-        </p>
-
-        {showBlankCreator && (
-          <section className="flex flex-col gap-2.5 rounded-xl border border-teal-200/80 bg-teal-50/40 p-2.5 dark:border-teal-500/30 dark:bg-teal-950/20">
-            <div className="flex items-center justify-between">
-              <span className="text-[11px] font-bold text-teal-800 dark:text-teal-300">
-                Start from Scratch
-              </span>
-              <button
-                type="button"
-                onClick={() => setShowBlankCreator(false)}
-                aria-label="Close blank canvas creator"
-                className="cursor-pointer rounded p-0.5 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
-              >
-                <X className="h-3.5 w-3.5" />
-              </button>
-            </div>
-
-            <div className="grid grid-cols-2 gap-1.5">
-              {BLANK_TEMPLATE_PRESETS.map((preset) => {
-                const isSelected = blankWidth === preset.width && blankHeight === preset.height
-                return (
-                  <button
-                    key={preset.id}
-                    type="button"
-                    onClick={() => {
-                      setBlankWidth(preset.width)
-                      setBlankHeight(preset.height)
-                    }}
-                    className={`flex cursor-pointer flex-col rounded-lg border px-2 py-1.5 text-left transition ${
-                      isSelected
-                        ? 'border-teal-500 bg-white text-teal-700 ring-1 ring-teal-500/40 dark:bg-slate-800 dark:text-teal-300'
-                        : 'border-slate-200 bg-white/80 text-slate-700 hover:border-teal-400 dark:border-slate-700 dark:bg-slate-800/70 dark:text-slate-200'
-                    }`}
-                  >
-                    <span className="truncate text-[11px] font-semibold">{preset.label}</span>
-                    <span className="text-[10px] text-slate-400 tabular-nums">{preset.sizeLabel}</span>
-                  </button>
-                )
-              })}
-            </div>
-
-            <div className="grid grid-cols-2 gap-1.5">
-              <label className="flex flex-col gap-0.5 text-[10px] font-medium text-slate-500 dark:text-slate-400">
-                Width (px)
-                <input
-                  type="number"
-                  min={100}
-                  max={4096}
-                  value={blankWidth}
-                  onChange={(e) => setBlankWidth(Number(e.target.value))}
-                  className="h-7 rounded-md border border-slate-200 bg-white px-2 text-xs text-slate-800 focus:border-teal-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
-                />
-              </label>
-              <label className="flex flex-col gap-0.5 text-[10px] font-medium text-slate-500 dark:text-slate-400">
-                Height (px)
-                <input
-                  type="number"
-                  min={100}
-                  max={4096}
-                  value={blankHeight}
-                  onChange={(e) => setBlankHeight(Number(e.target.value))}
-                  className="h-7 rounded-md border border-slate-200 bg-white px-2 text-xs text-slate-800 focus:border-teal-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
-                />
-              </label>
-            </div>
-
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-[10px] font-medium text-slate-500 dark:text-slate-400">
-                Canvas
-              </span>
-              <div className="flex items-center gap-1">
-                <button
-                  type="button"
-                  title="Transparent"
-                  aria-label="Transparent background"
-                  onClick={() => setBlankBg('transparent')}
-                  className={`h-5 w-5 cursor-pointer rounded-full border border-slate-300 dark:border-slate-600 ${
-                    blankBg === 'transparent' ? 'ring-2 ring-teal-500 ring-offset-1' : ''
-                  }`}
-                  style={{
-                    backgroundImage:
-                      'linear-gradient(45deg, #cbd5e1 25%, transparent 25%), linear-gradient(-45deg, #cbd5e1 25%, transparent 25%), linear-gradient(45deg, transparent 75%, #cbd5e1 75%), linear-gradient(-45deg, transparent 75%, #cbd5e1 75%)',
-                    backgroundSize: '8px 8px',
-                    backgroundPosition: '0 0, 0 4px, 4px -4px, -4px 0',
-                  }}
-                />
-                {BLANK_BG_SWATCHES.map((hex) => (
-                  <button
-                    key={hex}
-                    type="button"
-                    title={hex}
-                    aria-label={`Canvas color ${hex}`}
-                    onClick={() => setBlankBg(hex)}
-                    className={`h-5 w-5 cursor-pointer rounded-full border border-slate-300 dark:border-slate-600 ${
-                      blankBg.toLowerCase() === hex.toLowerCase()
-                        ? 'ring-2 ring-teal-500 ring-offset-1'
-                        : ''
-                    }`}
-                    style={{ backgroundColor: hex }}
-                  />
-                ))}
-                <input
-                  type="color"
-                  value={blankBg === 'transparent' ? '#ffffff' : blankBg}
-                  aria-label="Custom canvas color"
-                  onChange={(e) => setBlankBg(e.target.value)}
-                  className="h-5 w-6 cursor-pointer rounded border border-slate-300 bg-transparent p-0 dark:border-slate-600"
-                />
-              </div>
-            </div>
-
-            <button
-              type="button"
-              onClick={handleCreateBlankTemplate}
-              className="w-full cursor-pointer rounded-lg bg-teal-600 py-1.5 text-xs font-semibold text-white transition hover:bg-teal-700"
-            >
-              Create Blank Canvas
-            </button>
-          </section>
-        )}
+        <button
+          type="button"
+          onClick={() => ownTemplateInputRef.current?.click()}
+          className="flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-lg bg-teal-600 px-2.5 py-2 text-[11px] font-semibold text-white shadow-xs transition hover:bg-teal-700"
+        >
+          <Upload className="h-3.5 w-3.5 shrink-0" />
+          <span className="truncate">Upload Template</span>
+        </button>
 
         {/* Search Templates */}
         <div className="relative">
@@ -833,56 +892,162 @@ export function TemplatesPanel({
       >
         {!hasEditableContent && (
           <div className="rounded-xl border border-dashed border-slate-200 px-3 py-6 text-center text-xs text-slate-500 dark:border-slate-800 dark:text-slate-400">
-            Select a template, upload an image, or create a blank canvas to edit photos and text.
+            Select a template or upload an image to edit photos and text.
           </div>
         )}
 
         {activeStaticTpl && collage && (
           <div className="flex flex-col gap-2.5 rounded-xl border border-teal-200/80 bg-teal-50/50 p-2.5 dark:border-teal-500/30 dark:bg-teal-950/20">
-            <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center justify-between gap-1.5">
               <span className="truncate text-[11px] font-bold text-teal-800 dark:text-teal-300">
                 {activeStaticTpl.label} Photos
               </span>
-              <button
-                type="button"
-                onClick={() => setTemplatePhotoEditMode(!templatePhotoEditMode)}
-                className={`flex shrink-0 cursor-pointer items-center gap-1 rounded-md px-2 py-1 text-[10px] font-semibold shadow-2xs transition ${
-                  templatePhotoEditMode
-                    ? 'bg-teal-600 text-white hover:bg-teal-700'
-                    : 'bg-white text-teal-700 ring-1 ring-teal-200 hover:bg-teal-50 dark:bg-slate-800 dark:text-teal-300 dark:ring-teal-700/50'
-                }`}
-              >
-                <Move className="h-3 w-3" />
-                <span>{templatePhotoEditMode ? 'Done Pan' : 'Pan Photos'}</span>
-              </button>
+              <div className="flex shrink-0 items-center gap-1">
+                {Object.keys(collage.photos).length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const nextMode = hasAnyTemplateContain ? 'cover' : 'contain'
+                      const nextPhotos = setAllPhotosFitMode(collage.photos, nextMode)
+                      const nextCollage = { ...collage, photos: nextPhotos }
+                      void renderCollageImage(nextCollage).then((rendered) => {
+                        setCollage(nextCollage, rendered, true)
+                      })
+                    }}
+                    title={
+                      hasAnyTemplateContain
+                        ? 'Fill every shape edge-to-edge (cover)'
+                        : 'Fit entire photo inside every shape (contain)'
+                    }
+                    className="cursor-pointer rounded-md border border-teal-200 bg-white px-1.5 py-1 text-[10px] font-semibold text-teal-700 transition hover:bg-teal-50 dark:border-teal-700/50 dark:bg-slate-800 dark:text-teal-300"
+                  >
+                    {hasAnyTemplateContain ? 'Fill All' : 'Fit All'}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setTemplatePhotoEditMode(!templatePhotoEditMode)}
+                  className={`flex shrink-0 cursor-pointer items-center gap-1 rounded-md px-2 py-1 text-[10px] font-semibold shadow-2xs transition ${
+                    templatePhotoEditMode
+                      ? 'bg-teal-600 text-white hover:bg-teal-700'
+                      : 'bg-white text-teal-700 ring-1 ring-teal-200 hover:bg-teal-50 dark:bg-slate-800 dark:text-teal-300 dark:ring-teal-700/50'
+                  }`}
+                >
+                  <Move className="h-3 w-3" />
+                  <span>{templatePhotoEditMode ? 'Done' : 'Adjust & Swap'}</span>
+                </button>
+              </div>
             </div>
+
+            <div className="flex flex-col gap-1.5 rounded-lg border border-teal-200/70 bg-white/80 p-2 dark:border-teal-500/20 dark:bg-slate-900/50">
+              <div className="flex items-center justify-between">
+                <span className="text-[10px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                  Background Color
+                </span>
+                {collage.borderColor.toLowerCase() !== activeStaticTpl.backgroundColor.toLowerCase() && (
+                  <button
+                    type="button"
+                    onClick={() => updateTemplateBgColor(activeStaticTpl.backgroundColor, true, false)}
+                    className="cursor-pointer text-[10px] font-semibold text-teal-600 hover:underline dark:text-teal-400"
+                  >
+                    Reset
+                  </button>
+                )}
+              </div>
+              <div className="flex items-center justify-between gap-1">
+                <div className="flex flex-wrap items-center gap-1">
+                  {Array.from(new Set([activeStaticTpl.backgroundColor, ...TEMPLATE_BG_SWATCHES])).slice(0, 7).map((hex) => (
+                    <button
+                      key={hex}
+                      type="button"
+                      title={hex}
+                      aria-label={`Set template background color ${hex}`}
+                      onClick={() => updateTemplateBgColor(hex, true, false)}
+                      className={`h-5 w-5 cursor-pointer rounded-full border border-slate-300 transition hover:scale-110 dark:border-slate-600 ${
+                        collage.borderColor.toLowerCase() === hex.toLowerCase()
+                          ? 'ring-2 ring-teal-500 ring-offset-1'
+                          : ''
+                      }`}
+                      style={{ backgroundColor: hex }}
+                    />
+                  ))}
+                </div>
+                <input
+                  type="color"
+                  value={/^#[0-9a-f]{6}$/i.test(collage.borderColor) ? collage.borderColor : '#ffffff'}
+                  aria-label="Custom template background color"
+                  onChange={(e) => updateTemplateBgColor(e.target.value, false, true)}
+                  onBlur={(e) => updateTemplateBgColor(e.target.value, true, false)}
+                  className="h-6 w-7 shrink-0 cursor-pointer rounded border border-slate-300 bg-transparent p-0 dark:border-slate-600"
+                />
+              </div>
+            </div>
+
+            {swapSourceCell !== null ? (
+              <div className="flex items-center justify-between rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-[11px] font-medium text-amber-800 dark:border-amber-700/60 dark:bg-amber-950/40 dark:text-amber-300">
+                <span>Tap a slot to swap with #{swapSourceCell + 1}</span>
+                <button
+                  type="button"
+                  onClick={() => setSwapSourceCell(null)}
+                  className="cursor-pointer text-[10px] font-bold underline"
+                >
+                  Cancel
+                </button>
+              </div>
+            ) : (
+              <p className="-mt-1 text-[10px] text-slate-500 dark:text-slate-400">
+                Drag slots to swap • Drop file to fit • Adjust & zoom below
+              </p>
+            )}
 
             <div className="grid grid-cols-5 gap-1.5">
               {activeStaticTpl.cells.map((_, idx) => {
                 const photo = collage.photos[idx]
+                const isSelected = activeTemplateCell === idx
+                const isSwapOrigin = swapSourceCell === idx
+                const isDragging = draggingCell === idx
+                const isDropTarget = dragOverCell === idx && draggingCell !== idx
                 return (
                   <button
                     key={idx}
                     type="button"
-                    onClick={() => {
-                      targetCellRef.current = idx
-                      singleFileInputRef.current?.click()
+                    draggable={Boolean(photo)}
+                    onDragStart={(e) => handleTemplateSlotDragStart(e, idx)}
+                    onDragEnd={() => {
+                      setDraggingCell(null)
+                      setDragOverCell(null)
                     }}
-                    title={`Replace Photo ${idx + 1}`}
-                    className="group relative aspect-square cursor-pointer overflow-hidden rounded-md border border-slate-200 bg-white hover:border-teal-500 dark:border-slate-700 dark:bg-slate-800"
+                    onDragOver={(e) => handleTemplateSlotDragOver(e, idx)}
+                    onDragLeave={() => setDragOverCell((prev) => (prev === idx ? null : prev))}
+                    onDrop={(e) => handleTemplateSlotDrop(e, idx)}
+                    onClick={() => handleTemplateSlotClick(idx)}
+                    title={
+                      photo
+                        ? `Slot ${idx + 1} — drag to swap or drop a file to replace`
+                        : `Slot ${idx + 1} — click or drop a photo`
+                    }
+                    className={`group relative aspect-square cursor-pointer overflow-hidden rounded-md border transition ${
+                      isDropTarget
+                        ? 'scale-105 border-teal-500 ring-2 ring-teal-500'
+                        : isDragging
+                          ? 'border-teal-400 opacity-50'
+                          : isSwapOrigin
+                            ? 'border-amber-500 ring-2 ring-amber-400/70'
+                            : isSelected
+                              ? 'border-teal-500 ring-2 ring-teal-500/40'
+                              : 'border-slate-200 bg-white hover:border-teal-500 dark:border-slate-700 dark:bg-slate-800'
+                    }`}
                   >
                     {photo ? (
                       <img
                         src={photo.src}
                         alt={`Slot ${idx + 1}`}
+                        draggable={false}
                         className="h-full w-full object-cover"
                       />
                     ) : (
                       <Upload className="m-auto h-3.5 w-3.5 text-slate-400" />
                     )}
-                    <span className="absolute inset-0 flex items-center justify-center bg-slate-950/40 text-white opacity-0 transition group-hover:opacity-100">
-                      <Upload className="h-3 w-3" />
-                    </span>
                     <span className="pointer-events-none absolute bottom-0.5 left-0.5 rounded bg-slate-950/65 px-1 text-[8px] font-bold text-white">
                       {idx + 1}
                     </span>
@@ -890,6 +1055,180 @@ export function TemplatesPanel({
                 )
               })}
             </div>
+
+            {activeTemplateCell !== null && (
+              <div className="flex flex-col gap-2 border-t border-teal-200/70 pt-2 dark:border-teal-500/20">
+                <div className="flex flex-wrap items-center justify-between gap-1.5">
+                  <span className="text-[11px] font-semibold text-slate-700 dark:text-slate-200">
+                    Slot {activeTemplateCell + 1}
+                  </span>
+                  <div className="flex flex-wrap items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        targetCellRef.current = activeTemplateCell
+                        singleFileInputRef.current?.click()
+                      }}
+                      className="flex h-6 cursor-pointer items-center gap-1 rounded border border-slate-200 bg-white px-2 text-[10px] font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                    >
+                      <Upload className="h-3 w-3" />
+                      <span>{activeTemplatePhoto ? 'Replace' : 'Upload'}</span>
+                    </button>
+                    {activeTemplatePhoto && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            updateTemplateCellPhoto(
+                              activeTemplateCell,
+                              (p) => ({
+                                ...p,
+                                fitMode: p.fitMode === 'contain' ? 'cover' : 'contain',
+                                scale: 1,
+                                offsetX: 0,
+                                offsetY: 0,
+                              }),
+                              true,
+                            )
+                          }
+                          title={
+                            activeTemplatePhoto.fitMode === 'contain'
+                              ? 'Fill shape (cover)'
+                              : 'Fit full photo (contain)'
+                          }
+                          className="flex h-6 cursor-pointer items-center gap-1 rounded border border-slate-200 bg-white px-1.5 text-[10px] font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                        >
+                          {activeTemplatePhoto.fitMode === 'contain' ? (
+                            <>
+                              <Maximize className="h-3 w-3" />
+                              <span>Fill</span>
+                            </>
+                          ) : (
+                            <>
+                              <Minimize className="h-3 w-3" />
+                              <span>Fit</span>
+                            </>
+                          )}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            updateTemplateCellPhoto(
+                              activeTemplateCell,
+                              (p) => ({ ...p, rotation: (p.rotation + 90) % 360 }),
+                              true,
+                            )
+                          }
+                          title="Rotate 90°"
+                          aria-label="Rotate template photo 90 degrees"
+                          className="flex h-6 w-6 cursor-pointer items-center justify-center rounded border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                        >
+                          <RotateCw className="h-3 w-3" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            updateTemplateCellPhoto(
+                              activeTemplateCell,
+                              (p) => ({ ...p, flipX: !p.flipX }),
+                              true,
+                            )
+                          }
+                          title="Flip horizontal"
+                          aria-label="Flip template photo horizontal"
+                          className="flex h-6 w-6 cursor-pointer items-center justify-center rounded border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                        >
+                          <FlipHorizontal2 className="h-3 w-3" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            updateTemplateCellPhoto(
+                              activeTemplateCell,
+                              (p) => ({
+                                ...p,
+                                scale: 1,
+                                offsetX: 0,
+                                offsetY: 0,
+                                rotation: 0,
+                                flipX: false,
+                                flipY: false,
+                              }),
+                              true,
+                            )
+                          }
+                          title="Reset photo"
+                          aria-label="Reset template photo"
+                          className="flex h-6 w-6 cursor-pointer items-center justify-center rounded border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                        >
+                          <RotateCcw className="h-3 w-3" />
+                        </button>
+                        {activeStaticTpl.cells.length > 1 && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setSwapSourceCell((prev) =>
+                                prev === activeTemplateCell ? null : activeTemplateCell,
+                              )
+                            }
+                            title="Swap with another slot (or drag to swap)"
+                            aria-label="Swap template photo"
+                            className={`flex h-6 w-6 cursor-pointer items-center justify-center rounded border transition ${
+                              swapSourceCell === activeTemplateCell
+                                ? 'border-amber-500 bg-amber-50 text-amber-600'
+                                : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200'
+                            }`}
+                          >
+                            <ArrowLeftRight className="h-3 w-3" />
+                          </button>
+                        )}
+                      </>
+                    )}
+                  </div>
+                </div>
+
+                {activeTemplatePhoto && (
+                  <RangeSlider
+                    id="template-cell-zoom"
+                    label="Photo Zoom"
+                    min={activeTemplatePhoto.fitMode === 'contain' ? 50 : 100}
+                    max={400}
+                    value={Math.round(
+                      (collageLivePreview?.cellIndex === activeTemplateCell
+                        ? collageLivePreview.photo.scale
+                        : activeTemplatePhoto.scale) * 100,
+                    )}
+                    defaultValue={100}
+                    unit="%"
+                    onInteractionStart={startSliderSnapshot}
+                    onInteractionEnd={endZoomSlider}
+                    onChange={(val) => {
+                      const nextPhoto: CollageCellPhoto = {
+                        ...activeTemplatePhoto,
+                        scale: val / 100,
+                      }
+                      pendingZoomRef.current = {
+                        cellIndex: activeTemplateCell,
+                        photo: nextPhoto,
+                      }
+                      setCollageLivePreview({
+                        cellIndex: activeTemplateCell,
+                        photo: nextPhoto,
+                      })
+                    }}
+                    onReset={() => {
+                      pendingZoomRef.current = null
+                      setCollageLivePreview(null)
+                      updateTemplateCellPhoto(
+                        activeTemplateCell,
+                        (p) => ({ ...p, scale: 1, offsetX: 0, offsetY: 0 }),
+                        true,
+                      )
+                    }}
+                  />
+                )}
+              </div>
+            )}
 
             <button
               type="button"
@@ -1123,7 +1462,7 @@ export function TemplatesPanel({
           </div>
         ) : (
           <p className="text-[11px] text-slate-400">
-            Select a template, upload an image, or create a blank canvas to apply Filters, Adjust, Crop, Frames, Text, and Shapes.
+            Select a template or upload an image to apply Filters, Adjust, Crop, Frames, Text, and Shapes.
           </p>
         )}
 
@@ -1228,6 +1567,24 @@ export function TemplatesPanel({
           </div>
         )}
       </section>
+
+      <ConfirmDiscardModal
+        open={Boolean(pendingTemplateSwitch)}
+        title="Discard current edits?"
+        message={
+          pendingTemplateSwitch
+            ? `Switching to “${pendingTemplateSwitch.label}” will discard your current edits. Are you sure you want to continue?`
+            : ''
+        }
+        confirmLabel="Discard & Switch"
+        cancelLabel="Cancel"
+        onCancel={() => setPendingTemplateSwitch(null)}
+        onConfirm={() => {
+          const target = pendingTemplateSwitch
+          setPendingTemplateSwitch(null)
+          if (target) void applyTemplateNow(target)
+        }}
+      />
     </div>
   )
 }

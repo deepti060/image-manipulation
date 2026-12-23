@@ -18,7 +18,7 @@ import {
   X,
 } from 'lucide-react'
 import Link from 'next/link'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { ThemeToggle } from '@/components/ThemeToggle'
 import { useEditorStore } from '@/store/editorStore'
 import type { EditorTab } from '@/types/editor'
@@ -30,6 +30,7 @@ import { FramesPanel } from './panels/FramesPanel'
 import { ShapesPanel } from './panels/ShapesPanel'
 import { TemplatesPanel, type MobileTemplatesDrawerTab } from './panels/TemplatesPanel'
 import { TextPanel } from './panels/TextPanel'
+import { ConfirmDiscardModal } from './ui/ConfirmDiscardModal'
 
 const NAV_TABS: Array<{
   id: EditorTab
@@ -68,12 +69,6 @@ const NAV_TABS: Array<{
     Icon: Type,
   },
   {
-    id: 'shapes',
-    label: 'Shapes',
-    description: 'Customizable vector shapes & strokes',
-    Icon: Shapes,
-  },
-  {
     id: 'collage',
     label: 'Collage',
     description: 'Multi-photo SVG layout grids',
@@ -84,6 +79,12 @@ const NAV_TABS: Array<{
     label: 'Templates',
     description: 'Curated collage templates with text',
     Icon: LayoutTemplate,
+  },
+  {
+    id: 'shapes',
+    label: 'Shapes',
+    description: 'Customizable vector shapes & strokes',
+    Icon: Shapes,
   },
 ]
 
@@ -101,6 +102,8 @@ export function EditorSidebar({
   onUploadClick,
 }: EditorSidebarProps) {
   const image = useEditorStore((s) => s.image)
+  const collage = useEditorStore((s) => s.collage)
+  const selectedCollageCell = useEditorStore((s) => s.selectedCollageCell)
   const activeTab = useEditorStore((s) => s.activeTab)
   const setActiveTab = useEditorStore((s) => s.setActiveTab)
   const [collapsed, setCollapsed] = useState(false)
@@ -108,6 +111,25 @@ export function EditorSidebar({
   const [mobileCollageTab, setMobileCollageTab] = useState<MobileCollageDrawerTab>('layouts')
   const [mobileTemplatesTab, setMobileTemplatesTab] = useState<MobileTemplatesDrawerTab>('browse')
   const [showUploadPrompt, setShowUploadPrompt] = useState(false)
+  const [showCollageConfirm, setShowCollageConfirm] = useState(false)
+  const [mobileToolsDropdownOpen, setMobileToolsDropdownOpen] = useState(true)
+  const navBtnRefs = useRef<Partial<Record<EditorTab, HTMLButtonElement | null>>>({})
+
+  const hideMobileMainRail = Boolean(
+    image &&
+      collage &&
+      selectedCollageCell !== null &&
+      (activeTab === 'collage' ||
+        activeTab === 'templates' ||
+        activeTab === 'adjust' ||
+        activeTab === 'filters'),
+  )
+
+  useEffect(() => {
+    const btn = navBtnRefs.current[activeTab]
+    if (!btn || typeof window === 'undefined' || window.innerWidth >= 768) return
+    btn.scrollIntoView({ behavior: 'smooth', inline: 'nearest', block: 'nearest' })
+  }, [activeTab])
 
   useEffect(() => {
     if (!showUploadPrompt) return
@@ -125,22 +147,31 @@ export function EditorSidebar({
 
   return (
     <aside className="relative flex w-full min-w-0 max-w-full shrink-0 flex-col-reverse overflow-hidden bg-transparent md:h-auto md:w-auto md:overflow-visible md:flex-row md:border-r md:border-slate-200 md:bg-white dark:md:border-slate-800 dark:md:bg-[#161922]">
-      {/* Navigation Rail: horizontal bottom bar on mobile, vertical left rail on tablet/desktop */}
+      {/* Navigation Rail: horizontal scrollable bottom bar (5 visible at once) on mobile, vertical left rail on tablet/desktop */}
       <nav
         aria-label="Editor tools"
-        className="no-scrollbar flex w-full min-w-0 max-w-full shrink-0 items-center justify-between gap-0.5 overflow-x-auto border-t border-slate-200 bg-white/95 px-1 py-1.5 pb-[max(0.375rem,env(safe-area-inset-bottom))] backdrop-blur-md dark:border-slate-800 dark:bg-[#11131a]/95 md:w-[68px] md:flex-col md:justify-start md:gap-1 md:overflow-y-auto md:border-t-0 md:border-r md:bg-slate-50/95 md:px-1.5 md:py-3 dark:md:bg-[#11131a] lg:w-[74px]"
+        className={`no-scrollbar w-full min-w-0 max-w-full shrink-0 snap-x snap-mandatory items-center justify-start gap-0 overflow-x-auto border-t border-slate-200 bg-white/95 px-0 py-1.5 pb-[max(0.375rem,env(safe-area-inset-bottom))] backdrop-blur-md dark:border-slate-800 dark:bg-[#11131a]/95 md:flex md:w-[68px] md:snap-none md:flex-col md:justify-start md:gap-1 md:overflow-y-auto md:border-t-0 md:border-r md:bg-slate-50/95 md:px-1.5 md:py-3 dark:md:bg-[#11131a] lg:w-[74px] ${
+          hideMobileMainRail ? 'hidden' : 'flex'
+        }`}
       >
         {NAV_TABS.map(({ id, label, Icon }) => {
           const isTabActive = activeTab === id && !collapsed
           return (
             <button
               key={id}
+              ref={(el) => {
+                navBtnRefs.current[id] = el
+              }}
               type="button"
               onClick={() => {
                 if (!image && id !== 'collage' && id !== 'templates') {
                   setActiveTab(id)
                   setCollapsed(false)
                   setShowUploadPrompt(true)
+                  return
+                }
+                if (activeTab === 'templates' && id === 'collage' && collage?.activeStaticTemplateId) {
+                  setShowCollageConfirm(true)
                   return
                 }
                 if (activeTab === id) {
@@ -150,22 +181,22 @@ export function EditorSidebar({
                   if (collapsed) setCollapsed(false)
                 }
               }}
-              className={`group flex min-w-[44px] flex-1 basis-0 cursor-pointer flex-col items-center justify-center gap-0.5 rounded-xl px-0.5 py-1 transition md:min-w-0 md:flex-none md:basis-auto md:gap-1 md:px-0 md:py-2 ${
+              className={`group flex w-1/5 min-w-[20%] shrink-0 snap-start cursor-pointer flex-col items-center justify-center gap-0.5 rounded-xl px-1 py-1 transition md:w-auto md:min-w-0 md:snap-align-none md:gap-1 md:px-0 md:py-2 ${
                 isTabActive
                   ? 'text-teal-600 dark:text-teal-400'
                   : 'text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100'
               }`}
             >
               <span
-                className={`flex h-7 w-8 items-center justify-center rounded-lg transition sm:w-9 md:h-10 md:w-10 md:rounded-xl ${
+                className={`flex h-7 w-9 items-center justify-center rounded-lg transition md:h-10 md:w-10 md:rounded-xl ${
                   isTabActive
                     ? 'bg-teal-600 text-white shadow-xs dark:bg-teal-500 dark:text-white'
                     : 'group-hover:bg-slate-200/70 dark:group-hover:bg-slate-800/80'
                 }`}
               >
-                <Icon className="h-[17px] w-[17px] sm:h-[18px] sm:w-[18px] md:h-5 md:w-5" strokeWidth={1.8} />
+                <Icon className="h-[18px] w-[18px] md:h-5 md:w-5" strokeWidth={1.8} />
               </span>
-              <span className="w-full truncate text-center text-[9.5px] font-semibold tracking-tight min-[375px]:text-[10px] md:text-[11px]">
+              <span className="w-full truncate text-center text-[10.5px] font-semibold tracking-tight md:text-[11px]">
                 {label}
               </span>
             </button>
@@ -173,110 +204,137 @@ export function EditorSidebar({
         })}
       </nav>
 
-      {/* Mobile Fotor-Style Clean Tools Menu (opens from header hamburger icon) */}
+      {/* Mobile Fotor-Style Left Slide-Over Drawer Menu with Collapsible Image Tools Dropdown */}
       {mobileMenuOpen && (
-        <div
-          role="dialog"
-          aria-label="Editor tools menu"
-          className="fixed inset-x-0 bottom-0 top-12 z-40 overflow-y-auto border-t border-slate-200 bg-white dark:border-slate-800 dark:bg-[#10141d] md:hidden"
-        >
-          <div className="border-b border-slate-100 bg-slate-50/70 px-5 py-2.5 text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:border-slate-800 dark:bg-slate-900/50 dark:text-slate-400">
-            All Editing Tools
-          </div>
+        <div className="fixed inset-0 z-50 flex md:hidden">
+          <div
+            aria-hidden="true"
+            onClick={onCloseMobileMenu}
+            className="absolute inset-0 bg-slate-950/50 backdrop-blur-[1px]"
+          />
 
-          <div className="divide-y divide-slate-100 dark:divide-slate-800/80">
-            {NAV_TABS.map(({ id, label, description, Icon }) => {
-              const isSelected = activeTab === id
-              return (
-                <button
-                  key={id}
-                  type="button"
-                  onClick={() => {
-                    setActiveTab(id)
-                    setCollapsed(false)
-                    onCloseMobileMenu()
-                    if (!image && id !== 'collage' && id !== 'templates') {
-                      setShowUploadPrompt(true)
-                    }
-                  }}
-                  className={`flex w-full cursor-pointer items-center justify-between px-5 py-3.5 text-left transition ${
-                    isSelected
-                      ? 'bg-teal-50/70 dark:bg-teal-500/10'
-                      : 'hover:bg-slate-50 dark:hover:bg-slate-800/50'
-                  }`}
-                >
-                  <div className="flex min-w-0 items-center gap-3 pr-3">
-                    <span
-                      className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl transition ${
-                        isSelected
-                          ? 'bg-teal-600 text-white shadow-xs'
-                          : 'bg-teal-50 text-teal-600 dark:bg-teal-500/15 dark:text-teal-400'
-                      }`}
-                    >
-                      <Icon className="h-4 w-4" strokeWidth={1.9} />
-                    </span>
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-2">
-                        <span
-                          className={`text-sm font-semibold ${
-                            isSelected
-                              ? 'text-teal-700 dark:text-teal-300'
-                              : 'text-slate-800 dark:text-slate-100'
-                          }`}
-                        >
-                          {label}
-                        </span>
-                        {isSelected && (
-                          <span className="rounded-full bg-teal-600 px-2 py-0.5 text-[10px] font-bold text-white">
-                            Active
-                          </span>
-                        )}
-                      </div>
-                      <p className="truncate text-xs text-slate-500 dark:text-slate-400">
-                        {description}
-                      </p>
-                    </div>
-                  </div>
-                  <ChevronRight className="h-4 w-4 shrink-0 text-slate-400" />
-                </button>
-              )
-            })}
-          </div>
-
-          <div className="border-t border-slate-200 dark:border-slate-800">
-            <button
-              type="button"
-              onClick={() => {
-                onCloseMobileMenu()
-                onUploadClick()
-              }}
-              className="flex w-full cursor-pointer items-center justify-between border-b border-slate-100 px-5 py-3.5 text-left text-sm font-semibold text-slate-800 transition hover:bg-teal-50/50 dark:border-slate-800/80 dark:text-slate-100"
-            >
-              <span className="flex items-center gap-2.5">
-                <Upload className="h-4 w-4 text-teal-600 dark:text-teal-400" />
-                <span>{image ? 'Replace Image' : 'Upload Image'}</span>
+          <div
+            role="dialog"
+            aria-label="Editor tools menu"
+            className="relative flex h-full w-[78vw] max-w-[290px] flex-col overflow-hidden bg-white shadow-2xl dark:bg-[#14171f]"
+          >
+            {/* Drawer Header */}
+            <div className="flex shrink-0 items-center justify-between border-b border-slate-200 px-4 py-3.5 dark:border-slate-800">
+              <span className="text-base font-extrabold tracking-tight text-slate-900 dark:text-white">
+                PIXORA
               </span>
-              <ChevronRight className="h-4 w-4 text-slate-400" />
-            </button>
-
-            <div className="flex items-center justify-between border-b border-slate-100 px-5 py-3 dark:border-slate-800/80 sm:hidden">
-              <span className="text-sm font-semibold text-slate-800 dark:text-slate-100">
-                Theme Mode
-              </span>
-              <ThemeToggle />
+              <button
+                type="button"
+                onClick={onCloseMobileMenu}
+                aria-label="Close menu"
+                className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg text-slate-500 transition hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-white"
+              >
+                <X className="h-4 w-4" />
+              </button>
             </div>
 
-            <Link
-              href="/"
-              onClick={onCloseMobileMenu}
-              className="flex w-full items-center justify-between px-5 py-3.5 text-sm font-semibold text-teal-700 transition hover:bg-teal-50/60 dark:text-teal-300 dark:hover:bg-teal-500/10"
-            >
-              <span className="flex items-center gap-2.5">
-                <Home className="h-4 w-4" />
-                <span>Back to PIXORA Home</span>
-              </span>
-              <ChevronRight className="h-4 w-4" />
-            </Link>
+            <div className="editor-scrollbar flex flex-1 flex-col gap-2 overflow-y-auto p-3.5">
+              {/* Primary Action Button */}
+              <button
+                type="button"
+                onClick={() => {
+                  onCloseMobileMenu()
+                  onUploadClick()
+                }}
+                className="flex w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-teal-600 px-4 py-2.5 text-sm font-semibold text-white shadow-xs transition hover:bg-teal-700"
+              >
+                <Upload className="h-4 w-4" />
+                <span>{image ? 'Replace Image' : 'Upload New Image'}</span>
+              </button>
+
+              {/* Back to Home */}
+              <Link
+                href="/"
+                onClick={onCloseMobileMenu}
+                className="flex items-center gap-2.5 rounded-lg px-2.5 py-2.5 text-sm font-medium text-slate-700 transition hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800"
+              >
+                <Home className="h-4 w-4 text-slate-500 dark:text-slate-400" />
+                <span>Back to Home</span>
+              </Link>
+
+              <div className="my-1 h-px bg-slate-200 dark:bg-slate-800" />
+
+              {/* Collapsible Image Tools Dropdown */}
+              <button
+                type="button"
+                onClick={() => setMobileToolsDropdownOpen((v) => !v)}
+                aria-expanded={mobileToolsDropdownOpen}
+                className="flex w-full cursor-pointer items-center justify-between rounded-lg px-2.5 py-2.5 text-left text-sm font-semibold text-slate-800 transition hover:bg-slate-100 dark:text-slate-100 dark:hover:bg-slate-800"
+              >
+                <span className="flex items-center gap-2.5">
+                  <LayoutGrid className="h-4 w-4 text-teal-600 dark:text-teal-400" />
+                  <span>Image Tools</span>
+                </span>
+                {mobileToolsDropdownOpen ? (
+                  <ChevronDown className="h-4 w-4 text-slate-400" />
+                ) : (
+                  <ChevronRight className="h-4 w-4 text-slate-400" />
+                )}
+              </button>
+
+              {mobileToolsDropdownOpen && (
+                <div className="flex flex-col gap-0.5 pl-2">
+                  {NAV_TABS.map(({ id, label, description, Icon }) => {
+                    const isSelected = activeTab === id
+                    return (
+                      <button
+                        key={id}
+                        type="button"
+                        onClick={() => {
+                          if (activeTab === 'templates' && id === 'collage' && collage?.activeStaticTemplateId) {
+                            onCloseMobileMenu()
+                            setShowCollageConfirm(true)
+                            return
+                          }
+                          setActiveTab(id)
+                          setCollapsed(false)
+                          onCloseMobileMenu()
+                          if (!image && id !== 'collage' && id !== 'templates') {
+                            setShowUploadPrompt(true)
+                          }
+                        }}
+                        className={`flex w-full cursor-pointer items-center gap-2.5 rounded-lg px-2.5 py-2 text-left transition ${
+                          isSelected
+                            ? 'bg-teal-50 text-teal-700 dark:bg-teal-500/15 dark:text-teal-300'
+                            : 'text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800'
+                        }`}
+                      >
+                        <span
+                          className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg ${
+                            isSelected
+                              ? 'bg-teal-600 text-white'
+                              : 'bg-slate-100 text-teal-600 dark:bg-slate-800 dark:text-teal-400'
+                          }`}
+                        >
+                          <Icon className="h-3.5 w-3.5" strokeWidth={1.9} />
+                        </span>
+                        <div className="min-w-0 flex-1">
+                          <div className="truncate text-xs font-semibold">{label}</div>
+                          <div className="truncate text-[10px] text-slate-500 dark:text-slate-400">
+                            {description}
+                          </div>
+                        </div>
+                      </button>
+                    )
+                  })}
+                </div>
+              )}
+
+              <div className="my-1 h-px bg-slate-200 dark:bg-slate-800" />
+
+              {/* Theme Toggle Row */}
+              <div className="flex items-center justify-between rounded-lg px-2.5 py-2">
+                <span className="text-sm font-medium text-slate-700 dark:text-slate-200">
+                  Theme Mode
+                </span>
+                <ThemeToggle />
+              </div>
+            </div>
           </div>
         </div>
       )}
@@ -286,7 +344,7 @@ export function EditorSidebar({
         <div
           className={`${
             !image && activeTab !== 'collage' && activeTab !== 'templates' ? 'hidden md:flex' : 'flex'
-          } w-full min-w-0 max-w-full flex-col overflow-hidden rounded-t-2xl border-t border-slate-200/90 bg-white shadow-[0_-8px_28px_rgba(15,23,42,0.08)] dark:border-slate-800 dark:bg-[#161922] dark:shadow-[0_-8px_28px_rgba(0,0,0,0.45)] md:h-auto md:max-h-none md:w-[276px] md:rounded-none md:border-t-0 md:shadow-none dark:md:shadow-none lg:w-[316px]`}
+          } ${hideMobileMainRail ? 'pb-[62px] md:pb-0' : ''} w-full min-w-0 max-w-full flex-col overflow-hidden rounded-t-2xl border-t border-slate-200/90 bg-white shadow-[0_-8px_28px_rgba(15,23,42,0.08)] dark:border-slate-800 dark:bg-[#161922] dark:shadow-[0_-8px_28px_rgba(0,0,0,0.45)] md:h-auto md:max-h-none md:w-[276px] md:rounded-none md:border-t-0 md:shadow-none dark:md:shadow-none lg:w-[316px]`}
         >
           {/* Mobile Bottom-Sheet Header */}
           {(image || activeTab === 'collage' || activeTab === 'templates') &&
@@ -376,6 +434,13 @@ export function EditorSidebar({
                   )}
                 </button>
               </div>
+            ) : activeTab === 'adjust' || activeTab === 'filters' || activeTab === 'crop' ? (
+              <div className="relative flex h-4 shrink-0 items-center justify-center md:hidden">
+                <span
+                  aria-hidden="true"
+                  className="h-1 w-8 rounded-full bg-slate-200 dark:bg-slate-700"
+                />
+              </div>
             ) : (
               <div className="relative flex shrink-0 items-center justify-between border-b border-slate-100 px-3.5 py-2 dark:border-slate-800/90 md:hidden">
                 <div className="flex items-center gap-2">
@@ -432,14 +497,16 @@ export function EditorSidebar({
                 setShowUploadPrompt(true)
               }
             }}
-            className={`editor-scrollbar overflow-y-auto p-3.5 sm:p-4 md:h-auto md:max-h-none md:flex-1 ${
-              activeTab === 'collage' || activeTab === 'templates'
-                ? mobileExpanded
-                  ? 'h-[62dvh] max-h-[520px]'
-                  : 'h-[40dvh] min-h-[250px] max-h-[330px]'
-                : mobileExpanded
-                  ? 'h-[48dvh] max-h-[430px]'
-                  : 'h-[31dvh] min-h-[210px] max-h-[270px]'
+            className={`editor-scrollbar overflow-y-auto md:h-auto md:max-h-none md:flex-1 md:p-4 ${
+              activeTab === 'adjust' || activeTab === 'filters' || activeTab === 'crop'
+                ? 'h-auto max-h-[36dvh] px-3 pt-1 pb-2.5'
+                : activeTab === 'collage' || activeTab === 'templates'
+                  ? mobileExpanded
+                    ? 'h-[60dvh] max-h-[500px] p-3 sm:p-4'
+                    : 'h-[36dvh] min-h-[220px] max-h-[300px] p-3 sm:p-4'
+                  : mobileExpanded
+                    ? 'h-[48dvh] max-h-[430px] p-3 sm:p-4'
+                    : 'h-[31dvh] min-h-[210px] max-h-[270px] p-3 sm:p-4'
             } ${!image && activeTab !== 'collage' && activeTab !== 'templates' ? 'cursor-pointer' : ''}`}
           >
             <div
@@ -451,11 +518,11 @@ export function EditorSidebar({
               }
             >
               {activeTab === 'crop' ? (
-                <CropPanel />
+                <CropPanel onCloseMobilePanel={() => setCollapsed(true)} />
               ) : activeTab === 'adjust' ? (
-                <AdjustmentsPanel />
+                <AdjustmentsPanel onCloseMobilePanel={() => setCollapsed(true)} />
               ) : activeTab === 'filters' ? (
-                <FiltersPanel />
+                <FiltersPanel onCloseMobilePanel={() => setCollapsed(true)} />
               ) : activeTab === 'frames' ? (
                 <FramesPanel />
               ) : activeTab === 'text' ? (
@@ -544,6 +611,20 @@ export function EditorSidebar({
           </div>
         </div>
       )}
+
+      <ConfirmDiscardModal
+        open={showCollageConfirm}
+        title="Switch to Collage?"
+        message="You are currently editing a template. Switching to Collage may discard your template edits when you select a layout. Are you sure you want to continue?"
+        confirmLabel="Continue to Collage"
+        cancelLabel="Stay on Templates"
+        onCancel={() => setShowCollageConfirm(false)}
+        onConfirm={() => {
+          setShowCollageConfirm(false)
+          setActiveTab('collage')
+          setCollapsed(false)
+        }}
+      />
     </aside>
   )
 }

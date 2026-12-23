@@ -133,7 +133,11 @@ function PlatformIcon({ id }: { id: string }) {
   )
 }
 
-export function CropPanel() {
+export function CropPanel({
+  onCloseMobilePanel,
+}: {
+  onCloseMobilePanel?: () => void
+} = {}) {
   const image = useEditorStore((s) => s.image)
   const texts = useEditorStore((s) => s.texts)
   const textGraphics = useEditorStore((s) => s.textGraphics)
@@ -438,6 +442,123 @@ export function CropPanel() {
   return (
     <div className="flex flex-col gap-5">
       {operationError && <p role="alert" className="text-xs text-rose-600 dark:text-rose-300">{operationError}</p>}
+
+      {/* MOBILE (< md): Compact Fotor-style Crop Strip */}
+      <div className="flex flex-col gap-2.5 md:hidden">
+        <div className="flex items-center justify-between px-0.5">
+          <button
+            type="button"
+            onClick={() => {
+              setIsCropping(false)
+              onCloseMobilePanel?.()
+            }}
+            aria-label="Close crop panel"
+            className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-full text-slate-500 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"
+          >
+            <X className="h-4 w-4" />
+          </button>
+          <span className="text-xs font-bold text-slate-800 dark:text-slate-100">Crop</span>
+          <button
+            type="button"
+            disabled={busy || !cropRegion}
+            onClick={() => void handleApplyCrop()}
+            aria-label="Apply crop"
+            className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-full bg-teal-600 text-white transition hover:bg-teal-700 disabled:opacity-35"
+          >
+            <Check className="h-4 w-4" />
+          </button>
+        </div>
+
+        <div className="no-scrollbar flex items-center gap-1.5 overflow-x-auto pb-0.5">
+          {CROP_ASPECT_PRESETS.map((preset) => {
+            const isSelected =
+              !cropTargetSize &&
+              (preset.ratio === null
+                ? cropAspect === null
+                : cropAspect !== null && Math.abs(cropAspect - preset.ratio) < 0.02)
+            return (
+              <button
+                key={preset.id}
+                type="button"
+                onClick={() => {
+                  setCropShape(preset.ratio === null ? 'freeform' : preset.ratio === 1 ? 'square' : 'rectangle')
+                  setCropAspect(preset.ratio)
+                  setIsCropping(true)
+                }}
+                className={`flex min-w-[54px] shrink-0 cursor-pointer flex-col items-center gap-1 rounded-xl border px-2 py-2 text-[10px] font-semibold transition ${
+                  isSelected
+                    ? 'border-teal-500 bg-teal-50 text-teal-600 dark:bg-teal-500/15 dark:text-teal-300'
+                    : 'border-slate-200 bg-white text-slate-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300'
+                }`}
+              >
+                <span className="text-[11px] font-bold">{preset.label}</span>
+              </button>
+            )
+          })}
+
+          {CROP_SHAPE_OPTIONS.filter((s) => s.id !== 'freeform' && s.id !== 'rectangle' && s.id !== 'square').map((shape) => {
+            const isSelected = cropShape === shape.id
+            return (
+              <button
+                key={shape.id}
+                type="button"
+                onClick={() => {
+                  setCropShape(shape.id)
+                  setIsCropping(true)
+                }}
+                className={`flex min-w-[56px] shrink-0 cursor-pointer flex-col items-center gap-0.5 rounded-xl border px-1.5 py-1.5 text-[10px] font-semibold transition ${
+                  isSelected
+                    ? 'border-teal-500 bg-teal-50 text-teal-600 dark:bg-teal-500/15 dark:text-teal-300'
+                    : 'border-slate-200 bg-white text-slate-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300'
+                }`}
+              >
+                <CropShapePreviewIcon shape={shape.id} />
+                <span className="truncate">{shape.label}</span>
+              </button>
+            )
+          })}
+
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => void handleRotateQuick(-90)}
+            className="flex min-w-[50px] shrink-0 cursor-pointer flex-col items-center gap-0.5 rounded-xl border border-slate-200 bg-white px-1.5 py-1.5 text-[10px] font-semibold text-slate-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300"
+          >
+            <RotateCcw className="h-4 w-4" />
+            <span>Left</span>
+          </button>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => void handleRotateQuick(90)}
+            className="flex min-w-[50px] shrink-0 cursor-pointer flex-col items-center gap-0.5 rounded-xl border border-slate-200 bg-white px-1.5 py-1.5 text-[10px] font-semibold text-slate-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300"
+          >
+            <RotateCw className="h-4 w-4" />
+            <span>Right</span>
+          </button>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => void handleFlipQuick('horizontal')}
+            className="flex min-w-[50px] shrink-0 cursor-pointer flex-col items-center gap-0.5 rounded-xl border border-slate-200 bg-white px-1.5 py-1.5 text-[10px] font-semibold text-slate-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300"
+          >
+            <FlipHorizontal2 className="h-4 w-4" />
+            <span>Flip H</span>
+          </button>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => void handleFlipQuick('vertical')}
+            className="flex min-w-[50px] shrink-0 cursor-pointer flex-col items-center gap-0.5 rounded-xl border border-slate-200 bg-white px-1.5 py-1.5 text-[10px] font-semibold text-slate-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300"
+          >
+            <FlipVertical2 className="h-4 w-4" />
+            <span>Flip V</span>
+          </button>
+        </div>
+      </div>
+
+      {/* DESKTOP (md+): Existing full CropPanel */}
+      <div className="hidden flex-col gap-5 md:flex">
       {/* Rotate & Flip */}
       <section className="flex flex-col gap-3 rounded-xl border border-slate-200 bg-slate-50/70 p-3 dark:border-slate-800 dark:bg-slate-800/40">
         <button
@@ -942,6 +1063,7 @@ export function CropPanel() {
           {busy ? 'Resizing...' : 'Apply Resize'}
         </button>
       </section>
+      </div>
     </div>
   )
 }

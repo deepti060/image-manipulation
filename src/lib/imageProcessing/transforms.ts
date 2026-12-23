@@ -289,6 +289,16 @@ export async function exportComposition(params: {
   })
 
   staticCanvas.renderAll()
+  if (format === 'svg') {
+    const pngUrl = staticCanvas.toDataURL({
+      format: 'png',
+      quality: 1,
+      multiplier: 1,
+    })
+    staticCanvas.dispose()
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${image.width}" height="${image.height}" viewBox="0 0 ${image.width} ${image.height}"><image href="${pngUrl}" width="${image.width}" height="${image.height}" /></svg>`
+    return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`
+  }
   const dataUrl = staticCanvas.toDataURL({
     format,
     quality,
