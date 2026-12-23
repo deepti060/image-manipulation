@@ -14,7 +14,7 @@ import {
   Trash2,
   Upload,
 } from 'lucide-react'
-import { useRef, useState, type ChangeEvent } from 'react'
+import { useRef, useState, type ChangeEvent, type DragEvent } from 'react'
 import {
   COLLAGE_ASPECT_RATIOS,
   COLLAGE_CATEGORIES,
@@ -22,11 +22,19 @@ import {
   type CollageTemplateItem,
 } from '@/lib/collageLayouts'
 import { IMAGE_FILE_ACCEPT, isSupportedImageFile, readFileAsDataUrl } from '@/lib/imageFiles'
-import { renderCollageImage, resolveTemplateDefinition } from '@/lib/imageProcessing/collage'
+import {
+  COLLAGE_CELL_DRAG_MIME,
+  createCollageCellPhoto,
+  renderCollageImage,
+  resolveTemplateDefinition,
+  setAllPhotosFitMode,
+  swapCollagePhotos,
+} from '@/lib/imageProcessing/collage'
 import { loadHtmlImage } from '@/lib/imageProcessing/transforms'
 import { useEditorStore } from '@/store/editorStore'
 import type { CollageCellPhoto, CollageState, EditorSnapshot } from '@/types/editor'
 import { RangeSlider } from '../ui/RangeSlider'
+import { ConfirmDiscardModal } from '../ui/ConfirmDiscardModal'
 
 export type MobileCollageDrawerTab = 'layouts' | 'spacing' | 'photos'
 
@@ -65,18 +73,7 @@ async function filesToCellPhotos(files: FileList | File[]): Promise<CollageCellP
         const src = await readFileAsDataUrl(file)
         if (!src) return null
         const img = await loadHtmlImage(src)
-        return {
-          src,
-          naturalWidth: img.naturalWidth,
-          naturalHeight: img.naturalHeight,
-          scale: 1,
-          offsetX: 0,
-          offsetY: 0,
-          rotation: 0,
-          fitMode: 'cover',
-          flipX: false,
-          flipY: false,
-        } satisfies CollageCellPhoto
+        return createCollageCellPhoto(src, img.naturalWidth, img.naturalHeight, 'cover')
       } catch {
         return null
       }
@@ -100,17 +97,25 @@ export function CollagePanel({ mobileSection = 'layouts', onSelectLayoutMobile }
 
   const setCollage = useEditorStore((s) => s.setCollage)
   const setSelectedCollageCell = useEditorStore((s) => s.setSelectedCollageCell)
+  const setCollageLivePreview = useEditorStore((s) => s.setCollageLivePreview)
+  const collageLivePreview = useEditorStore((s) => s.collageLivePreview)
   const pushHistorySnapshot = useEditorStore((s) => s.pushHistorySnapshot)
 
   const [activeFilter, setActiveFilter] = useState<'all' | CollageCategoryId>('all')
   const [swapSourceCell, setSwapSourceCell] = useState<number | null>(null)
+  const [draggingCell, setDraggingCell] = useState<number | null>(null)
+  const [dragOverCell, setDragOverCell] = useState<number | null>(null)
   const [targetSingleCell, setTargetSingleCell] = useState<number>(0)
   const [isLoadingPhotos, setIsLoadingPhotos] = useState(false)
+  const [pendingLayoutSwitch, setPendingLayoutSwitch] = useState<CollageTemplateItem | null>(null)
 
   const multiFileInputRef = useRef<HTMLInputElement | null>(null)
   const singleFileInputRef = useRef<HTMLInputElement | null>(null)
   const filterScrollRef = useRef<HTMLDivElement | null>(null)
   const renderSeqRef = useRef(0)
+  const previewRafRef = useRef<number | null>(null)
+  const pendingPreviewRef = useRef<CollageState | null>(null)
+  const pendingZoomRef = useRef<{ cellIndex: number; photo: CollageCellPhoto } | null>(null)
   const dragSnapshotRef = useRef<EditorSnapshot | null>(null)
 
   const resolved = collage ? resolveTemplateDefinition(collage) : null
@@ -138,14 +143,73 @@ export function CollagePanel({ mobileSection = 'layouts', onSelectLayoutMobile }
     }
   }
 
-  const commitCollageUpdate = async (nextCollage: CollageState, recordHistory = true) => {
+  const commitCollageUpdate = async (
+    nextCollage: CollageState,
+    recordHistory = true,
+    preview = false,
+  ) => {
     const seq = ++renderSeqRef.current
-    const rendered = await renderCollageImage(nextCollage)
+    const rendered = await renderCollageImage(nextCollage, preview ? { preview: true } : undefined)
     if (seq !== renderSeqRef.current) return
     setCollage(nextCollage, rendered, recordHistory)
+    if (!preview) {
+      requestAnimationFrame(() => {
+        if (seq === renderSeqRef.current) setCollageLivePreview(null)
+      })
+    }
   }
 
-  const handleSelectTemplate = async (tpl: CollageTemplateItem) => {
+  const scheduleCollagePreview = (nextCollage: CollageState) => {
+    pendingPreviewRef.current = nextCollage
+    if (previewRafRef.current !== null) return
+    previewRafRef.current = requestAnimationFrame(() => {
+      previewRafRef.current = null
+      const latest = pendingPreviewRef.current
+      if (!latest) return
+      void commitCollageUpdate(latest, false, true)
+    })
+  }
+
+  const endSliderWithFlush = () => {
+    if (previewRafRef.current !== null) {
+      cancelAnimationFrame(previewRafRef.current)
+      previewRafRef.current = null
+    }
+    const latestPending = pendingPreviewRef.current
+    pendingPreviewRef.current = null
+    if (latestPending) {
+      if (dragSnapshotRef.current) {
+        pushHistorySnapshot(dragSnapshotRef.current)
+        dragSnapshotRef.current = null
+      }
+      void commitCollageUpdate(latestPending, false, false)
+      return
+    }
+    endSnapshot()
+  }
+
+  const endZoomSlider = () => {
+    const zoomDraft = pendingZoomRef.current
+    pendingZoomRef.current = null
+    if (zoomDraft && collage) {
+      const nextCollage = {
+        ...collage,
+        photos: {
+          ...collage.photos,
+          [zoomDraft.cellIndex]: zoomDraft.photo,
+        },
+      }
+      if (dragSnapshotRef.current) {
+        pushHistorySnapshot(dragSnapshotRef.current)
+        dragSnapshotRef.current = null
+      }
+      void commitCollageUpdate(nextCollage, false, false)
+      return
+    }
+    endSnapshot()
+  }
+
+  const applyTemplateSwitch = async (tpl: CollageTemplateItem) => {
     setSwapSourceCell(null)
     if (!collage) {
       const photos: Record<number, CollageCellPhoto> = {}
@@ -189,7 +253,14 @@ export function CollagePanel({ mobileSection = 'layouts', onSelectLayoutMobile }
     const nextPhotos: Record<number, CollageCellPhoto> = {}
     tpl.cells.forEach((_, idx) => {
       const kept = collage.photos[idx] ?? orderedExisting[idx]
-      if (kept) nextPhotos[idx] = { ...kept }
+      if (kept) {
+        nextPhotos[idx] = {
+          ...kept,
+          scale: 1,
+          offsetX: 0,
+          offsetY: 0,
+        }
+      }
     })
 
     const nextSelected =
@@ -208,6 +279,14 @@ export function CollagePanel({ mobileSection = 'layouts', onSelectLayoutMobile }
       true,
     )
     onSelectLayoutMobile?.()
+  }
+
+  const handleSelectTemplate = async (tpl: CollageTemplateItem) => {
+    if (collage?.activeStaticTemplateId) {
+      setPendingLayoutSwitch(tpl)
+      return
+    }
+    await applyTemplateSwitch(tpl)
   }
 
   const ensureActiveCollage = (): CollageState => {
@@ -337,13 +416,7 @@ export function CollagePanel({ mobileSection = 'layouts', onSelectLayoutMobile }
     if (!collage) return
     if (swapSourceCell !== null) {
       if (swapSourceCell !== index) {
-        const nextPhotos = { ...collage.photos }
-        const a = nextPhotos[swapSourceCell]
-        const b = nextPhotos[index]
-        if (b) nextPhotos[swapSourceCell] = b
-        else delete nextPhotos[swapSourceCell]
-        if (a) nextPhotos[index] = a
-        else delete nextPhotos[index]
+        const nextPhotos = swapCollagePhotos(collage.photos, swapSourceCell, index)
         setSelectedCollageCell(index)
         void commitCollageUpdate({ ...collage, photos: nextPhotos }, true)
       }
@@ -356,6 +429,76 @@ export function CollagePanel({ mobileSection = 'layouts', onSelectLayoutMobile }
       singleFileInputRef.current?.click()
     }
   }
+
+  const handleCellThumbDragStart = (e: DragEvent<HTMLButtonElement>, index: number) => {
+    if (!collage?.photos[index]) {
+      e.preventDefault()
+      return
+    }
+    setDraggingCell(index)
+    setSwapSourceCell(null)
+    e.dataTransfer.effectAllowed = 'move'
+    e.dataTransfer.setData(COLLAGE_CELL_DRAG_MIME, String(index))
+  }
+
+  const handleCellThumbDragOver = (e: DragEvent<HTMLButtonElement>, index: number) => {
+    e.preventDefault()
+    e.stopPropagation()
+    const isInternal = Array.from(e.dataTransfer.types).includes(COLLAGE_CELL_DRAG_MIME)
+    e.dataTransfer.dropEffect = isInternal ? 'move' : 'copy'
+    if (dragOverCell !== index) setDragOverCell(index)
+  }
+
+  const handleCellThumbDrop = async (e: DragEvent<HTMLButtonElement>, targetIndex: number) => {
+    e.preventDefault()
+    e.stopPropagation()
+    setDragOverCell(null)
+    const sourceRaw = e.dataTransfer.getData(COLLAGE_CELL_DRAG_MIME)
+    setDraggingCell(null)
+
+    if (sourceRaw !== '' && collage) {
+      const sourceIndex = Number(sourceRaw)
+      if (Number.isInteger(sourceIndex) && sourceIndex >= 0 && sourceIndex !== targetIndex) {
+        const nextPhotos = swapCollagePhotos(collage.photos, sourceIndex, targetIndex)
+        setSelectedCollageCell(targetIndex)
+        await commitCollageUpdate({ ...collage, photos: nextPhotos }, true)
+      }
+      return
+    }
+
+    if (e.dataTransfer.files?.length) {
+      setIsLoadingPhotos(true)
+      try {
+        const newPhotos = await filesToCellPhotos(e.dataTransfer.files)
+        if (newPhotos.length === 0) return
+        const base = ensureActiveCollage()
+        const maxCells = resolveTemplateDefinition(base).cells.length || 4
+        const nextPhotos: Record<number, CollageCellPhoto> = { ...base.photos }
+        nextPhotos[targetIndex] = newPhotos[0]
+        if (newPhotos.length > 1) {
+          let cursor = 1
+          for (let i = 0; i < maxCells && cursor < newPhotos.length; i++) {
+            if (i !== targetIndex && !nextPhotos[i]) {
+              nextPhotos[i] = newPhotos[cursor++]
+            }
+          }
+          let fallback = (targetIndex + 1) % maxCells
+          while (cursor < newPhotos.length) {
+            nextPhotos[fallback % maxCells] = newPhotos[cursor++]
+            fallback++
+          }
+        }
+        setSelectedCollageCell(targetIndex)
+        await commitCollageUpdate({ ...base, photos: nextPhotos }, true)
+      } finally {
+        setIsLoadingPhotos(false)
+      }
+    }
+  }
+
+  const hasAnyContain = collage
+    ? Object.values(collage.photos).some((p) => p.fitMode === 'contain')
+    : false
 
   const updateSelectedCellPhoto = (
     updater: (prev: CollageCellPhoto) => CollageCellPhoto,
@@ -446,10 +589,10 @@ export function CollagePanel({ mobileSection = 'layouts', onSelectLayoutMobile }
           value={previewSpacing}
           defaultValue={12}
           onInteractionStart={startSnapshot}
-          onInteractionEnd={endSnapshot}
+          onInteractionEnd={endSliderWithFlush}
           onChange={(val) => {
             if (!collage) return
-            void commitCollageUpdate({ ...collage, spacing: val }, false)
+            scheduleCollagePreview({ ...collage, spacing: val })
           }}
           onReset={() => {
             if (!collage) return
@@ -465,10 +608,10 @@ export function CollagePanel({ mobileSection = 'layouts', onSelectLayoutMobile }
           value={previewMargins}
           defaultValue={12}
           onInteractionStart={startSnapshot}
-          onInteractionEnd={endSnapshot}
+          onInteractionEnd={endSliderWithFlush}
           onChange={(val) => {
             if (!collage) return
-            void commitCollageUpdate({ ...collage, margins: val }, false)
+            scheduleCollagePreview({ ...collage, margins: val })
           }}
           onReset={() => {
             if (!collage) return
@@ -484,10 +627,10 @@ export function CollagePanel({ mobileSection = 'layouts', onSelectLayoutMobile }
           value={previewRadius}
           defaultValue={0}
           onInteractionStart={startSnapshot}
-          onInteractionEnd={endSnapshot}
+          onInteractionEnd={endSliderWithFlush}
           onChange={(val) => {
             if (!collage) return
-            void commitCollageUpdate({ ...collage, cornerRadius: val }, false)
+            scheduleCollagePreview({ ...collage, cornerRadius: val })
           }}
           onReset={() => {
             if (!collage) return
@@ -591,7 +734,7 @@ export function CollagePanel({ mobileSection = 'layouts', onSelectLayoutMobile }
 
         {collage && resolved && cellCount > 0 && (
           <section className="flex flex-col gap-2.5 rounded-xl border border-slate-200/90 bg-slate-50/70 p-2.5 dark:border-slate-800 dark:bg-slate-900/50">
-            <div className="flex items-center justify-between">
+            <div className="flex flex-wrap items-center justify-between gap-1">
               <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
                 Cells ({Object.keys(collage.photos).length}/{cellCount})
               </span>
@@ -603,15 +746,34 @@ export function CollagePanel({ mobileSection = 'layouts', onSelectLayoutMobile }
                 >
                   Cancel Swap
                 </button>
-              ) : (
-                <span className="text-[10px] text-slate-400">Drag cell to pan • Scroll to zoom</span>
-              )}
+              ) : Object.keys(collage.photos).length > 0 ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const nextMode = hasAnyContain ? 'cover' : 'contain'
+                    const nextPhotos = setAllPhotosFitMode(collage.photos, nextMode)
+                    void commitCollageUpdate({ ...collage, photos: nextPhotos }, true)
+                  }}
+                  title={
+                    hasAnyContain
+                      ? 'Fill every shape edge-to-edge (cover)'
+                      : 'Fit entire photo inside every shape (contain)'
+                  }
+                  className="cursor-pointer rounded-md border border-slate-200 bg-white px-1.5 py-0.5 text-[10px] font-semibold text-teal-700 transition hover:bg-teal-50 dark:border-slate-700 dark:bg-slate-800 dark:text-teal-300 dark:hover:bg-teal-500/15"
+                >
+                  {hasAnyContain ? 'Fill All' : 'Fit All'}
+                </button>
+              ) : null}
             </div>
 
-            {swapSourceCell !== null && (
+            {swapSourceCell !== null ? (
               <div className="rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-[11px] font-medium text-amber-800 dark:border-amber-700/60 dark:bg-amber-950/40 dark:text-amber-300">
                 Tap any cell below to swap with Cell {swapSourceCell + 1}
               </div>
+            ) : (
+              <p className="-mt-1 text-[10px] text-slate-400">
+                Drag cells to swap • Drop file to add • Scroll canvas to zoom
+              </p>
             )}
 
             <div className="grid grid-cols-5 gap-1.5 md:grid-cols-4">
@@ -619,24 +781,44 @@ export function CollagePanel({ mobileSection = 'layouts', onSelectLayoutMobile }
                 const photo = collage.photos[idx]
                 const isSelected = selectedCollageCell === idx
                 const isSwapOrigin = swapSourceCell === idx
+                const isDragging = draggingCell === idx
+                const isDropTarget = dragOverCell === idx && draggingCell !== idx
                 return (
                   <button
                     key={idx}
                     type="button"
+                    draggable={Boolean(photo)}
+                    onDragStart={(e) => handleCellThumbDragStart(e, idx)}
+                    onDragEnd={() => {
+                      setDraggingCell(null)
+                      setDragOverCell(null)
+                    }}
+                    onDragOver={(e) => handleCellThumbDragOver(e, idx)}
+                    onDragLeave={() => setDragOverCell((prev) => (prev === idx ? null : prev))}
+                    onDrop={(e) => void handleCellThumbDrop(e, idx)}
                     onClick={() => handleCellClick(idx)}
-                    title={photo ? `Cell ${idx + 1}` : `Upload photo to Cell ${idx + 1}`}
+                    title={
+                      photo
+                        ? `Cell ${idx + 1} — drag to swap or drop a file to replace`
+                        : `Cell ${idx + 1} — click or drop a photo`
+                    }
                     className={`group relative aspect-square cursor-pointer overflow-hidden rounded-lg border transition ${
-                      isSwapOrigin
-                        ? 'border-amber-500 ring-2 ring-amber-400/70'
-                        : isSelected
-                          ? 'border-teal-500 ring-2 ring-teal-500/40'
-                          : 'border-slate-200 bg-white hover:border-teal-400 dark:border-slate-700 dark:bg-slate-800'
+                      isDropTarget
+                        ? 'scale-105 border-teal-500 ring-2 ring-teal-500'
+                        : isDragging
+                          ? 'border-teal-400 opacity-50'
+                          : isSwapOrigin
+                            ? 'border-amber-500 ring-2 ring-amber-400/70'
+                            : isSelected
+                              ? 'border-teal-500 ring-2 ring-teal-500/40'
+                              : 'border-slate-200 bg-white hover:border-teal-400 dark:border-slate-700 dark:bg-slate-800'
                     }`}
                   >
                     {photo ? (
                       <img
                         src={photo.src}
                         alt={`Cell ${idx + 1}`}
+                        draggable={false}
                         className="h-full w-full object-cover"
                       />
                     ) : (
@@ -791,21 +973,38 @@ export function CollagePanel({ mobileSection = 'layouts', onSelectLayoutMobile }
                     id="collage-cell-zoom"
                     label="Cell Zoom"
                     min={selectedPhoto.fitMode === 'contain' ? 50 : 100}
-                    max={300}
-                    value={Math.round(selectedPhoto.scale * 100)}
+                    max={400}
+                    value={Math.round(
+                      (collageLivePreview?.cellIndex === selectedCollageCell
+                        ? collageLivePreview.photo.scale
+                        : selectedPhoto.scale) * 100,
+                    )}
                     defaultValue={100}
                     unit="%"
                     onInteractionStart={startSnapshot}
-                    onInteractionEnd={endSnapshot}
-                    onChange={(val) =>
-                      updateSelectedCellPhoto((p) => ({ ...p, scale: val / 100 }), false)
-                    }
-                    onReset={() =>
+                    onInteractionEnd={endZoomSlider}
+                    onChange={(val) => {
+                      const nextPhoto: CollageCellPhoto = {
+                        ...selectedPhoto,
+                        scale: val / 100,
+                      }
+                      pendingZoomRef.current = {
+                        cellIndex: selectedCollageCell,
+                        photo: nextPhoto,
+                      }
+                      setCollageLivePreview({
+                        cellIndex: selectedCollageCell,
+                        photo: nextPhoto,
+                      })
+                    }}
+                    onReset={() => {
+                      pendingZoomRef.current = null
+                      setCollageLivePreview(null)
                       updateSelectedCellPhoto(
                         (p) => ({ ...p, scale: 1, offsetX: 0, offsetY: 0 }),
                         true,
                       )
-                    }
+                    }}
                   />
                 )}
               </div>
@@ -902,6 +1101,20 @@ export function CollagePanel({ mobileSection = 'layouts', onSelectLayoutMobile }
           })}
         </div>
       </section>
+
+      <ConfirmDiscardModal
+        open={Boolean(pendingLayoutSwitch)}
+        title="Discard template edits?"
+        message="You are currently editing a template. Switching to this collage layout will discard your template edits. Are you sure you want to continue?"
+        confirmLabel="Discard & Switch"
+        cancelLabel="Cancel"
+        onCancel={() => setPendingLayoutSwitch(null)}
+        onConfirm={() => {
+          const target = pendingLayoutSwitch
+          setPendingLayoutSwitch(null)
+          if (target) void applyTemplateSwitch(target)
+        }}
+      />
     </div>
   )
 }

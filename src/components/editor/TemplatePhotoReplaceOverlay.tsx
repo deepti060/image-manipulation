@@ -1,6 +1,5 @@
 'use client'
 
-import { ArrowLeftRight } from 'lucide-react'
 import { useMemo } from 'react'
 import {
   resolveCollageCellGeometry,
@@ -13,7 +12,8 @@ type TemplatePhotoReplaceOverlayProps = {
   imageBox: { left: number; top: number; width: number; height: number }
   hoveredCell: number | null
   selectedCell: number | null
-  onReplaceCell: (cellIndex: number) => void
+  dragTargetCell?: number | null
+  dragLabel?: string
 }
 
 export function TemplatePhotoReplaceOverlay({
@@ -21,7 +21,8 @@ export function TemplatePhotoReplaceOverlay({
   imageBox,
   hoveredCell,
   selectedCell,
-  onReplaceCell,
+  dragTargetCell = null,
+  dragLabel = 'Drop photo to fit',
 }: TemplatePhotoReplaceOverlayProps) {
   const resolved = useMemo(() => resolveTemplateDefinition(collage), [collage])
 
@@ -48,7 +49,7 @@ export function TemplatePhotoReplaceOverlay({
 
   return (
     <>
-      {/* Crisp hover / selection outline on photo slot (non-blocking so text remains clickable) */}
+      {/* Clean hover / selection / drag-drop outline only (no cluttered pills over photos) */}
       <svg
         viewBox="0 0 100 100"
         preserveAspectRatio="none"
@@ -61,61 +62,58 @@ export function TemplatePhotoReplaceOverlay({
         className="pointer-events-none absolute z-10"
       >
         {orderedCells.map(({ index, geom }) => {
+          const isDropTarget = dragTargetCell === index
           const isHovered = hoveredCell === index
-          const isSelected = selectedCell === index && isHovered
-          if (!isHovered && !isSelected) return null
+          const isSelected = selectedCell === index
+          if (!isDropTarget && !isHovered && !isSelected) return null
           return (
             <path
               key={index}
               d={geom.overlayPathD}
-              fill="rgba(13, 148, 136, 0.10)"
+              fill={
+                isDropTarget
+                  ? 'rgba(13, 148, 136, 0.28)'
+                  : isHovered
+                    ? 'rgba(13, 148, 136, 0.10)'
+                    : 'transparent'
+              }
               stroke="#0d9488"
-              strokeWidth={2}
+              strokeDasharray={isDropTarget ? '6 4' : undefined}
+              strokeWidth={isDropTarget ? 3 : isHovered || isSelected ? 2 : 1.5}
               vectorEffect="non-scaling-stroke"
             />
           )
         })}
       </svg>
 
-      {/* Clickable "Replace" pills (visible on hover on desktop, always subtly visible on touch/mobile) */}
-      <div
-        style={{
-          left: imageBox.left,
-          top: imageBox.top,
-          width: imageBox.width,
-          height: imageBox.height,
-        }}
-        className="pointer-events-none absolute z-10"
-      >
-        {orderedCells.map(({ index, geom }) => {
-          const isHovered = hoveredCell === index
-          const cx = geom.overlayBBox.x + geom.overlayBBox.width / 2
-          const bottomY = geom.overlayBBox.y + geom.overlayBBox.height
-
-          return (
-            <button
-              key={`replace-${index}`}
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation()
-                onReplaceCell(index)
-              }}
-              style={{
-                left: `${cx}%`,
-                top: `${Math.max(8, bottomY - 4)}%`,
-              }}
-              aria-label={`Replace photo ${index + 1}`}
-              title={`Click to replace photo ${index + 1}`}
-              className={`pointer-events-auto absolute flex -translate-x-1/2 -translate-y-full cursor-pointer items-center gap-1 whitespace-nowrap rounded-full bg-slate-900/75 px-2.5 py-1 text-[10px] font-semibold text-white shadow-md backdrop-blur-xs transition hover:scale-105 hover:bg-teal-600 md:px-3 md:py-1.5 md:text-[11px] ${
-                isHovered ? 'opacity-100' : 'opacity-85 md:opacity-0'
-              }`}
-            >
-              <ArrowLeftRight className="h-3 w-3" />
-              <span>Replace</span>
-            </button>
-          )
-        })}
-      </div>
+      {/* Drag-and-drop indicator badge */}
+      {dragTargetCell !== null && (
+        <div
+          style={{
+            left: imageBox.left,
+            top: imageBox.top,
+            width: imageBox.width,
+            height: imageBox.height,
+          }}
+          className="pointer-events-none absolute z-20"
+        >
+          {orderedCells
+            .filter(({ index }) => index === dragTargetCell)
+            .map(({ index, geom }) => {
+              const cx = geom.overlayBBox.x + geom.overlayBBox.width / 2
+              const cy = geom.overlayBBox.y + geom.overlayBBox.height / 2
+              return (
+                <div
+                  key={`tpl-drop-${index}`}
+                  style={{ left: `${cx}%`, top: `${cy}%` }}
+                  className="absolute -translate-x-1/2 -translate-y-1/2 whitespace-nowrap rounded-full bg-teal-600 px-3 py-1 text-[11px] font-semibold text-white shadow-md"
+                >
+                  {dragLabel}
+                </div>
+              )
+            })}
+        </div>
+      )}
     </>
   )
 }

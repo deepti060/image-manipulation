@@ -1,6 +1,7 @@
 'use client'
 
 import { Heart, Layers, ShieldCheck, Zap } from 'lucide-react'
+import { SUPPORTED_FORMATS_LABEL } from '@/lib/imageFiles'
 import type { EditorTab } from '@/types/editor'
 
 function CloudUploadIcon({ className = 'h-5 w-5' }: { className?: string }) {
@@ -54,7 +55,7 @@ const FEATURE_ITEMS = [
   },
   {
     title: 'Multiple Formats',
-    subtitle: 'JPG, PNG, WebP',
+    subtitle: 'PNG, JPG, SVG & more',
     Icon: Layers,
   },
   {
@@ -201,7 +202,7 @@ export function EmptyUploadStage({
           </div>
 
           <p className="mt-1.5 text-[11px] text-slate-500 dark:text-slate-400 sm:text-xs">
-            Supports: PNG, JPG, JPEG, WEBP, SVG, GIF, BMP, AVIF
+            Supports: {SUPPORTED_FORMATS_LABEL}
           </p>
         </div>
 

@@ -1,28 +1,113 @@
 'use client'
 
+import { Plus } from 'lucide-react'
 import {
-  ArrowLeftRight,
-  FlipHorizontal2,
-  Maximize,
-  Minimize,
-  Minus,
-  Plus,
-  RotateCcw,
-  RotateCw,
-  Trash2,
-  Upload,
-} from 'lucide-react'
-import { useMemo, useRef, useState, type ChangeEvent, type DragEvent, type WheelEvent } from 'react'
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ChangeEvent,
+  type DragEvent,
+} from 'react'
 import { IMAGE_FILE_ACCEPT, isSupportedImageFile, readFileAsDataUrl } from '@/lib/imageFiles'
 import {
+  COLLAGE_CELL_DRAG_MIME,
   computeCellCoverDrawMetrics,
+  createCollageCellPhoto,
   renderCollageImage,
   resolveCollageCellGeometry,
   resolveTemplateDefinition,
+  swapCollagePhotos,
 } from '@/lib/imageProcessing/collage'
 import { loadHtmlImage } from '@/lib/imageProcessing/transforms'
 import { useEditorStore } from '@/store/editorStore'
-import type { CollageCellPhoto, EditorSnapshot } from '@/types/editor'
+import type { CollageCellPhoto, CollageState } from '@/types/editor'
+
+export function buildSvgImageAttrs(
+  pixelBBox: { x: number; y: number; width: number; height: number },
+  photo: CollageCellPhoto,
+) {
+  const { cx, cy, drawW, drawH } = computeCellCoverDrawMetrics(pixelBBox, photo)
+  const fx = photo.flipX ? -1 : 1
+  const fy = photo.flipY ? -1 : 1
+  const rot = photo.rotation || 0
+  return {
+    x: -drawW / 2,
+    y: -drawH / 2,
+    width: drawW,
+    height: drawH,
+    transform: `translate(${cx.toFixed(2)} ${cy.toFixed(2)}) rotate(${rot}) scale(${fx} ${fy})`,
+  }
+}
+
+export function CollageLiveCellPreview({
+  collage,
+  imageBox,
+  preview,
+  liveImageRef,
+}: {
+  collage: CollageState
+  imageBox: { left: number; top: number; width: number; height: number }
+  preview: { cellIndex: number; photo: CollageCellPhoto }
+  liveImageRef?: React.RefObject<SVGImageElement | null>
+}) {
+  const resolved = useMemo(() => resolveTemplateDefinition(collage), [collage])
+  const geom = useMemo(() => {
+    const cell = resolved.cells[preview.cellIndex]
+    if (!cell) return null
+    return resolveCollageCellGeometry(
+      collage,
+      cell,
+      resolved.cells,
+      resolved.strokeMode,
+      resolved.isStaticTemplate,
+    )
+  }, [collage, preview.cellIndex, resolved])
+
+  if (!geom || imageBox.width <= 0 || imageBox.height <= 0) return null
+  const attrs = buildSvgImageAttrs(geom.pixelBBox, preview.photo)
+  const clipId = `collage-store-live-clip-${preview.cellIndex}`
+
+  return (
+    <svg
+      viewBox={`0 0 ${collage.width} ${collage.height}`}
+      preserveAspectRatio="none"
+      style={{
+        left: imageBox.left,
+        top: imageBox.top,
+        width: imageBox.width,
+        height: imageBox.height,
+      }}
+      className="pointer-events-none absolute z-15 will-change-transform"
+    >
+      <defs>
+        <clipPath id={clipId}>
+          <path d={geom.pixelPathD} />
+        </clipPath>
+      </defs>
+      <g clipPath={`url(#${clipId})`}>
+        <rect
+          x={0}
+          y={0}
+          width={collage.width}
+          height={collage.height}
+          fill={collage.borderColor || '#f8fafc'}
+        />
+        <image
+          ref={liveImageRef}
+          href={preview.photo.src}
+          x={attrs.x}
+          y={attrs.y}
+          width={attrs.width}
+          height={attrs.height}
+          preserveAspectRatio="none"
+          transform={attrs.transform}
+        />
+      </g>
+    </svg>
+  )
+}
 
 type CollageCanvasOverlayProps = {
   imageBox: { left: number; top: number; width: number; height: number }
@@ -37,30 +122,43 @@ export function CollageCanvasOverlay({
   isTemplatePhotoEdit = false,
   onDoneTemplatePhotoEdit,
 }: CollageCanvasOverlayProps) {
-  const image = useEditorStore((s) => s.image)
   const collage = useEditorStore((s) => s.collage)
   const selectedCollageCell = useEditorStore((s) => s.selectedCollageCell)
-  const texts = useEditorStore((s) => s.texts)
-  const textGraphics = useEditorStore((s) => s.textGraphics)
-  const shapes = useEditorStore((s) => s.shapes)
-  const overlayImages = useEditorStore((s) => s.overlayImages) ?? []
-  const ungroupedGroupIds = useEditorStore((s) => s.ungroupedGroupIds)
-  const adjustments = useEditorStore((s) => s.adjustments)
-  const filter = useEditorStore((s) => s.filter)
-  const frame = useEditorStore((s) => s.frame)
+  const collageLivePreview = useEditorStore((s) => s.collageLivePreview)
 
   const setCollage = useEditorStore((s) => s.setCollage)
   const setSelectedCollageCell = useEditorStore((s) => s.setSelectedCollageCell)
-  const pushHistorySnapshot = useEditorStore((s) => s.pushHistorySnapshot)
+  const setCollageZoomEditCell = useEditorStore((s) => s.setCollageZoomEditCell)
+  const setCollageLivePreview = useEditorStore((s) => s.setCollageLivePreview)
 
   const [hoveredCell, setHoveredCell] = useState<number | null>(null)
   const [dragTargetCell, setDragTargetCell] = useState<number | null>(null)
+  const [dragTargetLabel, setDragTargetLabel] = useState<string>('Drop photo to fit')
   const [swapSourceCell, setSwapSourceCell] = useState<number | null>(null)
+  const [pointerSwapTarget, setPointerSwapTarget] = useState<number | null>(null)
+  const [swapGhostSrc, setSwapGhostSrc] = useState<string | null>(null)
+  const [localLiveCell, setLocalLiveCell] = useState<{
+    cellIndex: number
+    photo: CollageCellPhoto
+  } | null>(null)
+
+  const svgRef = useRef<SVGSVGElement | null>(null)
+  const liveImageElRef = useRef<SVGImageElement | null>(null)
+  const ghostRef = useRef<HTMLDivElement | null>(null)
+  const hitCanvasRef = useRef<HTMLCanvasElement | null>(null)
   const fileInputRef = useRef<HTMLInputElement | null>(null)
   const uploadCellRef = useRef<number>(0)
-  const panSeqRef = useRef(0)
-  const rafRef = useRef<number | null>(null)
-  const pendingCollageRef = useRef<typeof collage>(null)
+  const commitSeqRef = useRef(0)
+  const wheelCommitTimerRef = useRef<number | null>(null)
+  const wheelDraftRef = useRef<{ cellIndex: number; photo: CollageCellPhoto } | null>(null)
+  const collageRef = useRef(collage)
+  const imageBoxRef = useRef(imageBox)
+  const scaleRef = useRef(scale)
+  const dragTargetRef = useRef<{ cell: number | null; label: string }>({
+    cell: null,
+    label: 'Drop photo to fit',
+  })
+  const lastTapRef = useRef<{ index: number; time: number } | null>(null)
 
   const panStateRef = useRef<{
     cellIndex: number
@@ -70,9 +168,33 @@ export function CollageCanvasOverlay({
     startOffsetY: number
     maxPanX: number
     maxPanY: number
+    pixelBBox: { x: number; y: number; width: number; height: number }
     moved: boolean
-    snapshot: EditorSnapshot
+    isSwapping: boolean
+    swapTarget: number | null
+    latestPhoto: CollageCellPhoto
+    originalCollage: NonNullable<typeof collage>
   } | null>(null)
+
+  useEffect(() => {
+    collageRef.current = collage
+  }, [collage])
+
+  useEffect(() => {
+    imageBoxRef.current = imageBox
+  }, [imageBox])
+
+  useEffect(() => {
+    scaleRef.current = scale
+  }, [scale])
+
+  useEffect(() => {
+    return () => {
+      if (wheelCommitTimerRef.current !== null) {
+        window.clearTimeout(wheelCommitTimerRef.current)
+      }
+    }
+  }, [])
 
   const resolved = useMemo(
     () => (collage ? resolveTemplateDefinition(collage) : null),
@@ -96,6 +218,136 @@ export function CollageCanvasOverlay({
       .sort((a, b) => (a.cell.zIndex ?? 0) - (b.cell.zIndex ?? 0) || a.index - b.index)
   }, [collage, resolved])
 
+  const orderedCellsRef = useRef(orderedCells)
+  useEffect(() => {
+    orderedCellsRef.current = orderedCells
+  }, [orderedCells])
+
+  const getCellGeomByIndex = useCallback((index: number) => {
+    return orderedCellsRef.current.find((item) => item.index === index)?.geom ?? null
+  }, [])
+
+  const applyLiveSvgAttrsDirectly = useCallback(
+    (pixelBBox: { x: number; y: number; width: number; height: number }, photo: CollageCellPhoto) => {
+      const el = liveImageElRef.current
+      if (!el) return
+      const attrs = buildSvgImageAttrs(pixelBBox, photo)
+      el.setAttribute('x', String(attrs.x))
+      el.setAttribute('y', String(attrs.y))
+      el.setAttribute('width', String(attrs.width))
+      el.setAttribute('height', String(attrs.height))
+      el.setAttribute('transform', attrs.transform)
+    },
+    [],
+  )
+
+  const hitTestCell = useCallback((clientX: number, clientY: number): number | null => {
+    const svg = svgRef.current
+    const curCollage = collageRef.current
+    if (!svg || !curCollage) return null
+    const rect = svg.getBoundingClientRect()
+    if (rect.width <= 0 || rect.height <= 0) return null
+    const px = ((clientX - rect.left) / rect.width) * curCollage.width
+    const py = ((clientY - rect.top) / rect.height) * curCollage.height
+    if (px < 0 || py < 0 || px > curCollage.width || py > curCollage.height) return null
+
+    if (!hitCanvasRef.current) {
+      hitCanvasRef.current = document.createElement('canvas')
+    }
+    const ctx = hitCanvasRef.current.getContext('2d')
+    if (!ctx) return null
+
+    const cells = orderedCellsRef.current
+    for (let i = cells.length - 1; i >= 0; i--) {
+      if (ctx.isPointInPath(cells[i].geom.pixelPath2D, px, py)) {
+        return cells[i].index
+      }
+    }
+    return null
+  }, [])
+
+  const commitCollageRender = useCallback(
+    (nextCollage: NonNullable<typeof collage>, recordHistory = true, clearLive = true) => {
+      const seq = ++commitSeqRef.current
+      void renderCollageImage(nextCollage).then((rendered) => {
+        if (seq !== commitSeqRef.current) return
+        setCollage(nextCollage, rendered, recordHistory)
+        if (clearLive) {
+          requestAnimationFrame(() => {
+            if (seq === commitSeqRef.current) {
+              setLocalLiveCell(null)
+              setCollageLivePreview(null)
+            }
+          })
+        }
+      })
+    },
+    [setCollage, setCollageLivePreview],
+  )
+
+  // Non-passive wheel listener: 120 FPS live SVG zoom, debounced lossless PNG commit
+  useEffect(() => {
+    const svg = svgRef.current
+    if (!svg) return
+    const onWheel = (e: globalThis.WheelEvent) => {
+      const curCollage = collageRef.current
+      if (!curCollage) return
+      const index = hitTestCell(e.clientX, e.clientY)
+      if (index === null) return
+      const basePhoto =
+        wheelDraftRef.current?.cellIndex === index
+          ? wheelDraftRef.current.photo
+          : curCollage.photos[index]
+      if (!basePhoto) return
+
+      e.preventDefault()
+      e.stopPropagation()
+
+      const factor = Math.exp(-e.deltaY * 0.0022)
+      const minScale = basePhoto.fitMode === 'contain' ? 0.5 : 1
+      const nextScale = Math.max(minScale, Math.min(4, Number((basePhoto.scale * factor).toFixed(3))))
+      if (nextScale === basePhoto.scale) return
+
+      const nextPhoto: CollageCellPhoto = { ...basePhoto, scale: nextScale }
+      const isNewSession = wheelDraftRef.current?.cellIndex !== index
+      wheelDraftRef.current = { cellIndex: index, photo: nextPhoto }
+
+      if (isNewSession) {
+        setSelectedCollageCell(index)
+        setLocalLiveCell({ cellIndex: index, photo: nextPhoto })
+      } else {
+        const geom = getCellGeomByIndex(index)
+        if (geom) {
+          applyLiveSvgAttrsDirectly(geom.pixelBBox, nextPhoto)
+        }
+      }
+
+      if (wheelCommitTimerRef.current !== null) {
+        window.clearTimeout(wheelCommitTimerRef.current)
+      }
+      wheelCommitTimerRef.current = window.setTimeout(() => {
+        wheelCommitTimerRef.current = null
+        const draft = wheelDraftRef.current
+        const latestCollage = collageRef.current
+        wheelDraftRef.current = null
+        if (!draft || !latestCollage) return
+        const nextCollage = {
+          ...latestCollage,
+          photos: {
+            ...latestCollage.photos,
+            [draft.cellIndex]: draft.photo,
+          },
+        }
+        commitCollageRender(nextCollage, true, true)
+      }, 140)
+    }
+
+    svg.addEventListener('wheel', onWheel, { passive: false })
+    return () => {
+      svg.removeEventListener('wheel', onWheel)
+    }
+  }, [applyLiveSvgAttrsDirectly, commitCollageRender, getCellGeomByIndex, hitTestCell, setSelectedCollageCell])
+
   if (
     !collage ||
     !resolved ||
@@ -104,46 +356,6 @@ export function CollageCanvasOverlay({
     imageBox.height <= 0
   ) {
     return null
-  }
-
-  const makeSnapshot = (): EditorSnapshot => ({
-    image,
-    collage,
-    texts,
-    textGraphics,
-    shapes,
-    overlayImages,
-    ungroupedGroupIds,
-    adjustments: { ...adjustments },
-    filter: { ...filter },
-    frame: { ...frame },
-  })
-
-  const scheduleCollageRender = (nextCollage: NonNullable<typeof collage>, recordHistory = false) => {
-    pendingCollageRef.current = nextCollage
-    if (recordHistory) {
-      if (rafRef.current !== null) {
-        cancelAnimationFrame(rafRef.current)
-        rafRef.current = null
-      }
-      const seq = ++panSeqRef.current
-      void renderCollageImage(nextCollage).then((rendered) => {
-        if (seq !== panSeqRef.current) return
-        setCollage(nextCollage, rendered, true)
-      })
-      return
-    }
-    if (rafRef.current !== null) return
-    rafRef.current = requestAnimationFrame(() => {
-      rafRef.current = null
-      const latest = pendingCollageRef.current
-      if (!latest) return
-      const seq = ++panSeqRef.current
-      void renderCollageImage(latest).then((rendered) => {
-        if (seq !== panSeqRef.current) return
-        setCollage(latest, rendered, false)
-      })
-    })
   }
 
   const applyCellFiles = async (files: FileList | File[], startCellIndex: number) => {
@@ -156,18 +368,7 @@ export function CollageCanvasOverlay({
           const src = await readFileAsDataUrl(file)
           if (!src) return null
           const img = await loadHtmlImage(src)
-          return {
-            src,
-            naturalWidth: img.naturalWidth,
-            naturalHeight: img.naturalHeight,
-            scale: 1,
-            offsetX: 0,
-            offsetY: 0,
-            rotation: 0,
-            fitMode: 'cover',
-            flipX: false,
-            flipY: false,
-          } satisfies CollageCellPhoto
+          return createCollageCellPhoto(src, img.naturalWidth, img.naturalHeight, 'cover')
         } catch {
           return null
         }
@@ -197,10 +398,8 @@ export function CollageCanvasOverlay({
       }
     }
 
-    const nextCollage = { ...collage, photos: nextPhotos }
-    const rendered = await renderCollageImage(nextCollage)
     setSelectedCollageCell(startCellIndex)
-    setCollage(nextCollage, rendered, true)
+    commitCollageRender({ ...collage, photos: nextPhotos }, true, true)
   }
 
   const handleFileChange = (e: ChangeEvent<HTMLInputElement>) => {
@@ -211,28 +410,13 @@ export function CollageCanvasOverlay({
     e.target.value = ''
   }
 
-  const updateCellPhoto = (
-    cellIndex: number,
-    updater: (prev: CollageCellPhoto) => CollageCellPhoto,
-    recordHistory = true,
-  ) => {
-    const current = collage.photos[cellIndex]
-    if (!current) return
-    const nextCollage = {
-      ...collage,
-      photos: {
-        ...collage.photos,
-        [cellIndex]: updater(current),
-      },
-    }
-    scheduleCollageRender(nextCollage, recordHistory)
-  }
-
-  const handleRemoveCellPhoto = (cellIndex: number) => {
-    if (!collage.photos[cellIndex]) return
-    const nextPhotos = { ...collage.photos }
-    delete nextPhotos[cellIndex]
-    scheduleCollageRender({ ...collage, photos: nextPhotos }, true)
+  const updateGhostPosition = (clientX: number, clientY: number) => {
+    const svgRect = svgRef.current?.getBoundingClientRect()
+    const el = ghostRef.current
+    if (!svgRect || !el) return
+    const x = imageBoxRef.current.left + (clientX - svgRect.left)
+    const y = imageBoxRef.current.top + (clientY - svgRect.top)
+    el.style.transform = `translate3d(${x}px, ${y}px, 0) translate(-50%, -50%)`
   }
 
   const handlePointerDown = (
@@ -242,24 +426,33 @@ export function CollageCanvasOverlay({
   ) => {
     e.stopPropagation()
 
+    let baseCollage = collage
+    if (wheelCommitTimerRef.current !== null && wheelDraftRef.current) {
+      window.clearTimeout(wheelCommitTimerRef.current)
+      wheelCommitTimerRef.current = null
+      const draft = wheelDraftRef.current
+      wheelDraftRef.current = null
+      baseCollage = {
+        ...collage,
+        photos: {
+          ...collage.photos,
+          [draft.cellIndex]: draft.photo,
+        },
+      }
+    }
+
     if (swapSourceCell !== null) {
       if (swapSourceCell !== index) {
-        const nextPhotos = { ...collage.photos }
-        const a = nextPhotos[swapSourceCell]
-        const b = nextPhotos[index]
-        if (b) nextPhotos[swapSourceCell] = b
-        else delete nextPhotos[swapSourceCell]
-        if (a) nextPhotos[index] = a
-        else delete nextPhotos[index]
+        const nextPhotos = swapCollagePhotos(baseCollage.photos, swapSourceCell, index)
         setSelectedCollageCell(index)
-        scheduleCollageRender({ ...collage, photos: nextPhotos }, true)
+        commitCollageRender({ ...baseCollage, photos: nextPhotos }, true, true)
       }
       setSwapSourceCell(null)
       return
     }
 
     setSelectedCollageCell(index)
-    const photo = collage.photos[index]
+    const photo = baseCollage.photos[index]
     if (!photo) {
       panStateRef.current = {
         cellIndex: index,
@@ -269,8 +462,12 @@ export function CollageCanvasOverlay({
         startOffsetY: 0,
         maxPanX: 0,
         maxPanY: 0,
+        pixelBBox,
         moved: false,
-        snapshot: makeSnapshot(),
+        isSwapping: false,
+        swapTarget: null,
+        latestPhoto: createCollageCellPhoto('', 1, 1),
+        originalCollage: baseCollage,
       }
       return
     }
@@ -285,26 +482,65 @@ export function CollageCanvasOverlay({
       startOffsetY: photo.offsetY,
       maxPanX,
       maxPanY,
+      pixelBBox,
       moved: false,
-      snapshot: makeSnapshot(),
+      isSwapping: false,
+      swapTarget: null,
+      latestPhoto: photo,
+      originalCollage: baseCollage,
     }
   }
 
   const handlePointerMove = (e: React.PointerEvent<SVGPathElement>) => {
     const pan = panStateRef.current
     if (!pan) return
-    const photo = collage.photos[pan.cellIndex]
-    if (!photo) return
+    const originPhoto = pan.originalCollage.photos[pan.cellIndex]
+    if (!originPhoto) return
 
     const dxScreen = e.clientX - pan.startClientX
     const dyScreen = e.clientY - pan.startClientY
-    if (Math.hypot(dxScreen, dyScreen) > 3) {
-      pan.moved = true
+    if (!pan.moved && Math.hypot(dxScreen, dyScreen) <= 4) return
+
+    const justStartedMoving = !pan.moved
+    pan.moved = true
+
+    const canSwap = resolved.cells.length > 1
+    const hoveredIdx = canSwap ? hitTestCell(e.clientX, e.clientY) : pan.cellIndex
+
+    // Cross-cell drag: smooth GPU ghost + target highlight (0 React re-renders per frame)
+    if (canSwap && hoveredIdx !== null && hoveredIdx !== pan.cellIndex) {
+      if (!pan.isSwapping) {
+        pan.isSwapping = true
+        setLocalLiveCell(null)
+        setSwapGhostSrc(originPhoto.src)
+      }
+      if (pan.swapTarget !== hoveredIdx) {
+        pan.swapTarget = hoveredIdx
+        setPointerSwapTarget(hoveredIdx)
+      }
+      requestAnimationFrame(() => updateGhostPosition(e.clientX, e.clientY))
+      return
     }
-    if (!pan.moved) return
+
+    if (pan.isSwapping) {
+      if (pan.swapTarget !== null) {
+        pan.swapTarget = null
+        setPointerSwapTarget(null)
+      }
+      if (hoveredIdx === pan.cellIndex) {
+        pan.isSwapping = false
+        setSwapGhostSrc(null)
+        setLocalLiveCell({ cellIndex: pan.cellIndex, photo: pan.latestPhoto })
+      } else {
+        updateGhostPosition(e.clientX, e.clientY)
+        return
+      }
+    }
+
+    // Within origin cell: instant 60/120 FPS SVG pan (0 toDataURL, 0 Fabric rebuild)
     if (pan.maxPanX <= 0 && pan.maxPanY <= 0) return
 
-    const safeScale = scale || 1
+    const safeScale = scaleRef.current || 1
     const dxCanvas = dxScreen / safeScale
     const dyCanvas = dyScreen / safeScale
 
@@ -313,65 +549,127 @@ export function CollageCanvasOverlay({
     const nextOffsetY =
       pan.maxPanY > 0 ? Math.max(-1, Math.min(1, pan.startOffsetY + dyCanvas / pan.maxPanY)) : 0
 
-    const nextCollage = {
-      ...collage,
-      photos: {
-        ...collage.photos,
-        [pan.cellIndex]: {
-          ...photo,
-          offsetX: nextOffsetX,
-          offsetY: nextOffsetY,
-        },
-      },
+    const nextPhoto: CollageCellPhoto = {
+      ...originPhoto,
+      offsetX: nextOffsetX,
+      offsetY: nextOffsetY,
     }
-    scheduleCollageRender(nextCollage, false)
+    pan.latestPhoto = nextPhoto
+
+    if (justStartedMoving || !liveImageElRef.current) {
+      setLocalLiveCell({ cellIndex: pan.cellIndex, photo: nextPhoto })
+    } else {
+      applyLiveSvgAttrsDirectly(pan.pixelBBox, nextPhoto)
+    }
   }
 
   const handlePointerUp = (e: React.PointerEvent<SVGPathElement>, index: number) => {
     const pan = panStateRef.current
     panStateRef.current = null
+    setPointerSwapTarget(null)
+    setSwapGhostSrc(null)
+
     if (e.currentTarget.hasPointerCapture(e.pointerId)) {
       e.currentTarget.releasePointerCapture(e.pointerId)
     }
 
+    if (pan?.isSwapping) {
+      setLocalLiveCell(null)
+      const targetIdx = pan.swapTarget
+      if (targetIdx !== null && targetIdx !== pan.cellIndex) {
+        const nextPhotos = swapCollagePhotos(pan.originalCollage.photos, pan.cellIndex, targetIdx)
+        setSelectedCollageCell(targetIdx)
+        commitCollageRender({ ...pan.originalCollage, photos: nextPhotos }, true, true)
+      }
+      return
+    }
+
     if (pan?.moved) {
-      pushHistorySnapshot(pan.snapshot)
+      if (pan.maxPanX > 0 || pan.maxPanY > 0) {
+        commitCollageRender(
+          {
+            ...pan.originalCollage,
+            photos: {
+              ...pan.originalCollage.photos,
+              [pan.cellIndex]: pan.latestPhoto,
+            },
+          },
+          true,
+          true,
+        )
+      } else {
+        setLocalLiveCell(null)
+      }
       return
     }
 
     if (!collage.photos[index]) {
       uploadCellRef.current = index
       fileInputRef.current?.click()
+      return
+    }
+
+    // Double-tap (touch & mouse) opens Zoom & Reframe mode
+    const now = Date.now()
+    const prevTap = lastTapRef.current
+    if (prevTap && prevTap.index === index && now - prevTap.time < 320) {
+      lastTapRef.current = null
+      setCollageZoomEditCell(index)
+    } else {
+      lastTapRef.current = { index, time: now }
     }
   }
 
-  const handleWheel = (e: WheelEvent<SVGPathElement>, index: number) => {
-    const photo = collage.photos[index]
-    if (!photo) return
+  const handleCellDragOver = (e: DragEvent<SVGPathElement>, index: number) => {
     e.preventDefault()
     e.stopPropagation()
-    const delta = e.deltaY < 0 ? 0.08 : -0.08
-    const minScale = photo.fitMode === 'contain' ? 0.5 : 1
-    const nextScale = Math.max(minScale, Math.min(3, Number((photo.scale + delta).toFixed(2))))
-    if (nextScale === photo.scale) return
-    setSelectedCollageCell(index)
-    updateCellPhoto(index, (p) => ({ ...p, scale: nextScale }), false)
+    const hasCellMime = Array.from(e.dataTransfer.types).includes(COLLAGE_CELL_DRAG_MIME)
+    const nextLabel = hasCellMime
+      ? collage.photos[index]
+        ? `Drop to swap #${index + 1}`
+        : `Move to #${index + 1}`
+      : 'Drop photo to fit'
+    if (dragTargetRef.current.cell !== index || dragTargetRef.current.label !== nextLabel) {
+      dragTargetRef.current = { cell: index, label: nextLabel }
+      setDragTargetCell(index)
+      setDragTargetLabel(nextLabel)
+    }
   }
 
   const handleCellDrop = (e: DragEvent<SVGPathElement>, index: number) => {
     e.preventDefault()
     e.stopPropagation()
+    dragTargetRef.current = { cell: null, label: 'Drop photo to fit' }
     setDragTargetCell(null)
+
+    const draggedCellRaw = e.dataTransfer.getData(COLLAGE_CELL_DRAG_MIME)
+    if (draggedCellRaw !== '') {
+      const sourceIndex = Number(draggedCellRaw)
+      if (Number.isInteger(sourceIndex) && sourceIndex >= 0 && sourceIndex !== index) {
+        const nextPhotos = swapCollagePhotos(collage.photos, sourceIndex, index)
+        setSelectedCollageCell(index)
+        commitCollageRender({ ...collage, photos: nextPhotos }, true, true)
+      }
+      return
+    }
+
     if (e.dataTransfer.files?.length) {
       void applyCellFiles(e.dataTransfer.files, index)
     }
   }
 
-  const activeIndex = selectedCollageCell !== null && selectedCollageCell < resolved.cells.length
-    ? selectedCollageCell
+  const activeIndex =
+    selectedCollageCell !== null && selectedCollageCell < resolved.cells.length
+      ? selectedCollageCell
+      : null
+  const highlightedDropCell = pointerSwapTarget ?? dragTargetCell
+
+  const activeLive = localLiveCell ?? collageLivePreview
+  const liveGeom = activeLive
+    ? (orderedCells.find((item) => item.index === activeLive.cellIndex)?.geom ?? null)
     : null
-  const activePhoto = activeIndex !== null ? (collage.photos[activeIndex] ?? null) : null
-  const totalCells = resolved.cells.length
+  const liveAttrs =
+    activeLive && liveGeom ? buildSvgImageAttrs(liveGeom.pixelBBox, activeLive.photo) : null
 
   return (
     <>
@@ -384,8 +682,49 @@ export function CollageCanvasOverlay({
         className="hidden"
       />
 
+      {/* 60/120 FPS GPU-accelerated live SVG preview during pan / wheel-zoom / zoom-slider */}
+      {activeLive && liveGeom && liveAttrs && (
+        <svg
+          viewBox={`0 0 ${collage.width} ${collage.height}`}
+          preserveAspectRatio="none"
+          style={{
+            left: imageBox.left,
+            top: imageBox.top,
+            width: imageBox.width,
+            height: imageBox.height,
+          }}
+          className="pointer-events-none absolute z-15 will-change-transform"
+        >
+          <defs>
+            <clipPath id="collage-active-live-clip">
+              <path d={liveGeom.pixelPathD} />
+            </clipPath>
+          </defs>
+          <g clipPath="url(#collage-active-live-clip)">
+            <rect
+              x={0}
+              y={0}
+              width={collage.width}
+              height={collage.height}
+              fill={collage.borderColor || '#f8fafc'}
+            />
+            <image
+              ref={liveImageElRef}
+              href={activeLive.photo.src}
+              x={liveAttrs.x}
+              y={liveAttrs.y}
+              width={liveAttrs.width}
+              height={liveAttrs.height}
+              preserveAspectRatio="none"
+              transform={liveAttrs.transform}
+            />
+          </g>
+        </svg>
+      )}
+
       {/* Interactive SVG hit zones & clean crisp borders */}
       <svg
+        ref={svgRef}
         viewBox="0 0 100 100"
         preserveAspectRatio="none"
         style={{
@@ -400,8 +739,9 @@ export function CollageCanvasOverlay({
           const hasPhoto = Boolean(collage.photos[index])
           const isSelected = activeIndex === index
           const isHovered = hoveredCell === index
-          const isDropTarget = dragTargetCell === index
-          const isSwapOrigin = swapSourceCell === index
+          const isDropTarget = highlightedDropCell === index
+          const isSwapOrigin =
+            swapSourceCell === index || (swapGhostSrc !== null && activeIndex === index)
 
           return (
             <path
@@ -409,7 +749,7 @@ export function CollageCanvasOverlay({
               d={geom.overlayPathD}
               fill={
                 isDropTarget
-                  ? 'rgba(13, 148, 136, 0.24)'
+                  ? 'rgba(13, 148, 136, 0.28)'
                   : isSwapOrigin
                     ? 'rgba(245, 158, 11, 0.16)'
                     : !hasPhoto && isHovered
@@ -417,22 +757,26 @@ export function CollageCanvasOverlay({
                       : 'rgba(0, 0, 0, 0.001)'
               }
               stroke={
-                isSwapOrigin
-                  ? '#f59e0b'
-                  : isDropTarget || isSelected
-                    ? '#0d9488'
-                    : isHovered
-                      ? 'rgba(13, 148, 136, 0.72)'
-                      : !hasPhoto
-                        ? '#cbd5e1'
-                        : 'transparent'
+                isDropTarget
+                  ? '#0d9488'
+                  : isSwapOrigin
+                    ? '#f59e0b'
+                    : isSelected
+                      ? '#0d9488'
+                      : isHovered
+                        ? 'rgba(13, 148, 136, 0.72)'
+                        : !hasPhoto
+                          ? '#cbd5e1'
+                          : 'transparent'
               }
               strokeDasharray={
-                !hasPhoto && !isDropTarget && !isSelected && !isHovered && !isSwapOrigin
-                  ? '5 4'
-                  : undefined
+                isDropTarget
+                  ? '6 4'
+                  : !hasPhoto && !isSelected && !isHovered && !isSwapOrigin
+                    ? '5 4'
+                    : undefined
               }
-              strokeWidth={isDropTarget || isSelected || isSwapOrigin ? 2 : 1.5}
+              strokeWidth={isDropTarget ? 3 : isSelected || isSwapOrigin ? 2 : 1.5}
               vectorEffect="non-scaling-stroke"
               className={
                 swapSourceCell !== null
@@ -447,15 +791,13 @@ export function CollageCanvasOverlay({
               onPointerMove={handlePointerMove}
               onPointerUp={(e) => handlePointerUp(e, index)}
               onPointerCancel={(e) => handlePointerUp(e, index)}
-              onWheel={(e) => handleWheel(e, index)}
-              onDragOver={(e) => {
-                e.preventDefault()
-                e.stopPropagation()
-                if (dragTargetCell !== index) setDragTargetCell(index)
-              }}
+              onDragOver={(e) => handleCellDragOver(e, index)}
               onDragLeave={(e) => {
                 e.stopPropagation()
-                setDragTargetCell((prev) => (prev === index ? null : prev))
+                if (dragTargetRef.current.cell === index) {
+                  dragTargetRef.current = { cell: null, label: 'Drop photo to fit' }
+                  setDragTargetCell(null)
+                }
               }}
               onDrop={(e) => handleCellDrop(e, index)}
             />
@@ -463,7 +805,57 @@ export function CollageCanvasOverlay({
         })}
       </svg>
 
-      {/* Crisp perfectly-round HTML '+' buttons for empty slots (never distorted on 16:9 / 4:3 / 3:4 / 9:16) */}
+      {/* Drop target feedback pill */}
+      {highlightedDropCell !== null && (
+        <div
+          style={{
+            left: imageBox.left,
+            top: imageBox.top,
+            width: imageBox.width,
+            height: imageBox.height,
+          }}
+          className="pointer-events-none absolute z-30"
+        >
+          {orderedCells
+            .filter(({ index }) => index === highlightedDropCell)
+            .map(({ index, geom }) => {
+              const cx = geom.overlayBBox.x + geom.overlayBBox.width / 2
+              const cy = geom.overlayBBox.y + geom.overlayBBox.height / 2
+              const label =
+                pointerSwapTarget !== null
+                  ? collage.photos[index]
+                    ? `Swap with #${index + 1}`
+                    : `Move to #${index + 1}`
+                  : dragTargetLabel
+              return (
+                <div
+                  key={`drop-label-${index}`}
+                  style={{ left: `${cx}%`, top: `${cy}%` }}
+                  className="absolute -translate-x-1/2 -translate-y-1/2 whitespace-nowrap rounded-full bg-teal-600 px-3 py-1 text-[11px] font-semibold text-white shadow-md"
+                >
+                  {label}
+                </div>
+              )
+            })}
+        </div>
+      )}
+
+      {/* GPU-accelerated floating thumbnail ghost */}
+      {swapGhostSrc && (
+        <div
+          ref={ghostRef}
+          style={{ left: 0, top: 0, transform: 'translate3d(-9999px, -9999px, 0)' }}
+          className="pointer-events-none absolute z-40 h-14 w-14 overflow-hidden rounded-xl border-2 border-teal-500 bg-white shadow-xl ring-4 ring-teal-500/20 will-change-transform"
+        >
+          <img
+            src={swapGhostSrc}
+            alt="Moving photo"
+            className="h-full w-full object-cover opacity-95"
+          />
+        </div>
+      )}
+
+      {/* Crisp perfectly-round HTML '+' buttons for empty slots */}
       <div
         style={{
           left: imageBox.left,
@@ -474,7 +866,7 @@ export function CollageCanvasOverlay({
         className="pointer-events-none absolute z-20"
       >
         {orderedCells.map(({ index, geom }) => {
-          if (collage.photos[index]) return null
+          if (collage.photos[index] || highlightedDropCell === index) return null
           const isActive = hoveredCell === index || activeIndex === index
           const cx = geom.overlayBBox.x + geom.overlayBBox.width / 2
           const cy = geom.overlayBBox.y + geom.overlayBBox.height / 2
@@ -506,24 +898,30 @@ export function CollageCanvasOverlay({
                   : 'bg-slate-300/95 text-white hover:bg-teal-600 dark:bg-slate-500/90'
               }`}
             >
-              <Plus style={{ width: Math.round(sizePx * 0.52), height: Math.round(sizePx * 0.52) }} strokeWidth={2.5} />
+              <Plus
+                style={{
+                  width: Math.round(sizePx * 0.52),
+                  height: Math.round(sizePx * 0.52),
+                }}
+                strokeWidth={2.5}
+              />
             </button>
           )
         })}
       </div>
 
-      {/* Floating Selected Cell Quick Toolbar */}
-      {(activeIndex !== null || isTemplatePhotoEdit) && (
+      {/* Minimal floating pill only while swapping or exiting template adjust mode */}
+      {(swapSourceCell !== null || (isTemplatePhotoEdit && onDoneTemplatePhotoEdit)) && (
         <div
           style={{
             left: Math.max(12, imageBox.left + imageBox.width / 2),
-            top: Math.max(8, imageBox.top - 44),
+            top: Math.max(8, imageBox.top - 42),
           }}
-          className="absolute z-30 flex max-w-[calc(100vw-24px)] -translate-x-1/2 items-center gap-0.5 overflow-x-auto rounded-full border border-slate-200/90 bg-white/95 px-2 py-1 shadow-md backdrop-blur-md dark:border-slate-700 dark:bg-slate-900/95"
+          className="absolute z-30 flex -translate-x-1/2 items-center gap-2 rounded-full border border-slate-200/90 bg-white/95 px-3 py-1 shadow-md backdrop-blur-md dark:border-slate-700 dark:bg-slate-900/95"
         >
           {swapSourceCell !== null ? (
             <>
-              <span className="whitespace-nowrap px-2 text-[11px] font-semibold text-amber-600 dark:text-amber-400">
+              <span className="whitespace-nowrap text-[11px] font-semibold text-amber-600 dark:text-amber-400">
                 Click another cell to swap with #{swapSourceCell + 1}
               </span>
               <button
@@ -535,177 +933,20 @@ export function CollageCanvasOverlay({
               </button>
             </>
           ) : (
-            <>
-              {activeIndex !== null && (
-                <>
-                  <span className="whitespace-nowrap px-1.5 text-[10px] font-bold uppercase tracking-wide text-slate-400">
-                    #{activeIndex + 1}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      uploadCellRef.current = activeIndex
-                      fileInputRef.current?.click()
-                    }}
-                    title={activePhoto ? 'Replace photo' : 'Upload photo'}
-                    className="flex h-7 cursor-pointer items-center gap-1 whitespace-nowrap rounded-full px-2 text-[11px] font-semibold text-teal-700 transition hover:bg-teal-50 dark:text-teal-300 dark:hover:bg-teal-500/15"
-                  >
-                    <Upload className="h-3.5 w-3.5" />
-                    <span>{activePhoto ? 'Replace' : 'Add'}</span>
-                  </button>
-                </>
-              )}
-
-              {activeIndex !== null && activePhoto && (
-                <>
-                  <span className="mx-0.5 h-4 w-px bg-slate-200 dark:bg-slate-700" />
-                  <button
-                    type="button"
-                    onClick={() =>
-                      updateCellPhoto(
-                        activeIndex,
-                        (p) => ({
-                          ...p,
-                          fitMode: p.fitMode === 'contain' ? 'cover' : 'contain',
-                          scale: 1,
-                          offsetX: 0,
-                          offsetY: 0,
-                        }),
-                        true,
-                      )
-                    }
-                    title={activePhoto.fitMode === 'contain' ? 'Fill frame (cover)' : 'Fit full photo (contain)'}
-                    className="flex h-7 cursor-pointer items-center gap-1 whitespace-nowrap rounded-full px-2 text-[11px] font-semibold text-slate-700 transition hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800"
-                  >
-                    {activePhoto.fitMode === 'contain' ? (
-                      <>
-                        <Maximize className="h-3.5 w-3.5" />
-                        <span>Fill</span>
-                      </>
-                    ) : (
-                      <>
-                        <Minimize className="h-3.5 w-3.5" />
-                        <span>Fit</span>
-                      </>
-                    )}
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() =>
-                      updateCellPhoto(
-                        activeIndex,
-                        (p) => ({
-                          ...p,
-                          scale: Math.max(p.fitMode === 'contain' ? 0.5 : 1, Number((p.scale - 0.15).toFixed(2))),
-                        }),
-                        true,
-                      )
-                    }
-                    title="Zoom out cell photo"
-                    aria-label="Zoom out cell photo"
-                    className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-full text-slate-700 transition hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800"
-                  >
-                    <Minus className="h-3.5 w-3.5" />
-                  </button>
-                  <span className="min-w-[34px] text-center text-[10px] font-semibold tabular-nums text-slate-600 dark:text-slate-300">
-                    {Math.round(activePhoto.scale * 100)}%
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      updateCellPhoto(
-                        activeIndex,
-                        (p) => ({ ...p, scale: Math.min(3, Number((p.scale + 0.15).toFixed(2))) }),
-                        true,
-                      )
-                    }
-                    title="Zoom in cell photo"
-                    aria-label="Zoom in cell photo"
-                    className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-full text-slate-700 transition hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800"
-                  >
-                    <Plus className="h-3.5 w-3.5" />
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() =>
-                      updateCellPhoto(
-                        activeIndex,
-                        (p) => ({ ...p, rotation: (p.rotation + 90) % 360 }),
-                        true,
-                      )
-                    }
-                    title="Rotate 90°"
-                    aria-label="Rotate cell photo 90 degrees"
-                    className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-full text-slate-700 transition hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800"
-                  >
-                    <RotateCw className="h-3.5 w-3.5" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      updateCellPhoto(activeIndex, (p) => ({ ...p, flipX: !p.flipX }), true)
-                    }
-                    title="Flip horizontal"
-                    aria-label="Flip cell photo horizontal"
-                    className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-full text-slate-700 transition hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800"
-                  >
-                    <FlipHorizontal2 className="h-3.5 w-3.5" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      updateCellPhoto(
-                        activeIndex,
-                        (p) => ({ ...p, scale: 1, offsetX: 0, offsetY: 0, rotation: 0, flipX: false, flipY: false }),
-                        true,
-                      )
-                    }
-                    title="Reset cell photo"
-                    aria-label="Reset cell photo"
-                    className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-full text-slate-700 transition hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800"
-                  >
-                    <RotateCcw className="h-3.5 w-3.5" />
-                  </button>
-
-                  {totalCells > 1 && (
-                    <button
-                      type="button"
-                      onClick={() => setSwapSourceCell(activeIndex)}
-                      title="Swap with another cell"
-                      aria-label="Swap cell photo"
-                      className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-full text-slate-700 transition hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800"
-                    >
-                      <ArrowLeftRight className="h-3.5 w-3.5" />
-                    </button>
-                  )}
-
-                  <button
-                    type="button"
-                    onClick={() => handleRemoveCellPhoto(activeIndex)}
-                    title="Remove photo"
-                    aria-label="Remove cell photo"
-                    className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-full text-rose-600 transition hover:bg-rose-50 dark:text-rose-400 dark:hover:bg-rose-950/50"
-                  >
-                    <Trash2 className="h-3.5 w-3.5" />
-                  </button>
-                </>
-              )}
-
-              {isTemplatePhotoEdit && onDoneTemplatePhotoEdit && (
-                <>
-                  <span className="mx-0.5 h-4 w-px bg-slate-200 dark:bg-slate-700" />
-                  <button
-                    type="button"
-                    onClick={onDoneTemplatePhotoEdit}
-                    className="h-7 cursor-pointer whitespace-nowrap rounded-full bg-teal-600 px-3 text-[11px] font-semibold text-white transition hover:bg-teal-700"
-                  >
-                    Done
-                  </button>
-                </>
-              )}
-            </>
+            onDoneTemplatePhotoEdit && (
+              <>
+                <span className="whitespace-nowrap text-[11px] font-medium text-slate-600 dark:text-slate-300">
+                  Drag to pan or swap • Double-tap to zoom
+                </span>
+                <button
+                  type="button"
+                  onClick={onDoneTemplatePhotoEdit}
+                  className="h-6 cursor-pointer whitespace-nowrap rounded-full bg-teal-600 px-3 text-[11px] font-semibold text-white transition hover:bg-teal-700"
+                >
+                  Done
+                </button>
+              </>
+            )
           )}
         </div>
       )}

@@ -99,6 +99,8 @@ export type ImageAdjustments = {
 
 export type MosaicPattern = 'square' | 'triangle' | 'hexagon'
 export type MosaicBrushMode = 'add' | 'erase'
+export type CutoutArea = 'keep' | 'remove'
+export type CutoutBrushMode = 'add' | 'erase'
 
 export type FilterSettings = {
   preset: FilterPresetId
@@ -253,6 +255,8 @@ export type CollageCellPhoto = {
   fitMode?: 'cover' | 'contain'
   flipX?: boolean
   flipY?: boolean
+  adjustments?: ImageAdjustments
+  filter?: FilterSettings
 }
 
 export type CollageState = {
@@ -281,6 +285,12 @@ export type EditorSnapshot = {
   frame: FrameSettings
 }
 
+export type EditorPage = {
+  id: string
+  label: string
+  snapshot: EditorSnapshot
+}
+
 export type EditorTab =
   | 'crop'
   | 'adjust'
@@ -305,7 +315,7 @@ export type CropRegion = {
   height: number
 }
 
-export type ExportFormat = 'png' | 'jpeg' | 'webp'
+export type ExportFormat = 'png' | 'jpeg' | 'webp' | 'svg'
 
 export const DEFAULT_ADJUSTMENTS: ImageAdjustments = {
   brightness: 0,

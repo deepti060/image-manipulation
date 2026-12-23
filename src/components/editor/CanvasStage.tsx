@@ -1,8 +1,15 @@
 'use client'
 
 import { Eye, Maximize2, Minus, Plus } from 'lucide-react'
-import { CollageCanvasOverlay } from './CollageCanvasOverlay'
+import { CellZoomEditOverlay } from './CellZoomEditOverlay'
+import {
+  buildSvgImageAttrs,
+  CollageCanvasOverlay,
+  CollageLiveCellPreview,
+} from './CollageCanvasOverlay'
+import { CutoutCanvasOverlay } from './CutoutCanvasOverlay'
 import { EmptyUploadStage } from './EmptyUploadStage'
+import { ImageEditToolbar } from './ImageEditToolbar'
 import { TemplatePhotoReplaceOverlay } from './TemplatePhotoReplaceOverlay'
 import { TextToolbar } from './TextToolbar'
 import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent, type DragEvent } from 'react'
@@ -28,9 +35,13 @@ import {
 import { hasPendingAdjustments } from '@/lib/imageProcessing/adjustments'
 import { IMAGE_FILE_ACCEPT, isSupportedImageFile, readFileAsDataUrl } from '@/lib/imageFiles'
 import {
+  COLLAGE_CELL_DRAG_MIME,
+  computeCellCoverDrawMetrics,
+  createCollageCellPhoto,
   renderCollageImage,
   resolveCollageCellGeometry,
   resolveTemplateDefinition,
+  swapCollagePhotos,
 } from '@/lib/imageProcessing/collage'
 import { applyMosaicWithMask, generateMosaicCanvas } from '@/lib/imageProcessing/mosaic'
 import { loadHtmlImage } from '@/lib/imageProcessing/transforms'
@@ -131,6 +142,8 @@ export function CanvasStage({
   const isTemplateLoading = useEditorStore((s) => s.isTemplateLoading)
 
   const isMosaicMode = useEditorStore((s) => s.isMosaicMode)
+  const isCutoutMode = useEditorStore((s) => s.isCutoutMode)
+  const collageLivePreview = useEditorStore((s) => s.collageLivePreview)
   const mosaicPattern = useEditorStore((s) => s.mosaicPattern)
   const mosaicIntensity = useEditorStore((s) => s.mosaicIntensity)
   const mosaicBrushMode = useEditorStore((s) => s.mosaicBrushMode)
@@ -154,7 +167,10 @@ export function CanvasStage({
   const updateOverlayImage = useEditorStore((s) => s.updateOverlayImage)
   const setTemplatePhotoEditMode = useEditorStore((s) => s.setTemplatePhotoEditMode)
   const selectedCollageCell = useEditorStore((s) => s.selectedCollageCell)
+  const collageZoomEditCell = useEditorStore((s) => s.collageZoomEditCell)
   const setSelectedCollageCell = useEditorStore((s) => s.setSelectedCollageCell)
+  const setCollageZoomEditCell = useEditorStore((s) => s.setCollageZoomEditCell)
+  const setCollageLivePreview = useEditorStore((s) => s.setCollageLivePreview)
   const setCollage = useEditorStore((s) => s.setCollage)
 
   const [viewportSize, setViewportSize] = useState({ width: 360, height: 400 })
@@ -162,6 +178,9 @@ export function CanvasStage({
   const [overlaySize, setOverlaySize] = useState({ width: 360, height: 400 })
   const [imageBox, setImageBox] = useState({ left: 0, top: 0, width: 0, height: 0 })
   const [hoveredTemplateCell, setHoveredTemplateCell] = useState<number | null>(null)
+  const [dragTargetTemplateCell, setDragTargetTemplateCell] = useState<number | null>(null)
+  const [dragTemplateLabel, setDragTemplateLabel] = useState<string>('Drop photo to fit')
+  const [templateSwapGhostSrc, setTemplateSwapGhostSrc] = useState<string | null>(null)
   const [mosaicCursor, setMosaicCursor] = useState<{ x: number; y: number; visible: boolean }>({
     x: 0,
     y: 0,
@@ -187,7 +206,34 @@ export function CanvasStage({
   const pendingInlineEditIdRef = useRef<string | null>(null)
   const templateReplaceInputRef = useRef<HTMLInputElement | null>(null)
   const templateReplaceCellRef = useRef<number>(0)
+  const dragTemplateRef = useRef<{ cell: number | null; label: string }>({
+    cell: null,
+    label: 'Drop photo to fit',
+  })
   const templateClickStartRef = useRef<{ x: number; y: number; hadTarget: boolean } | null>(null)
+  const templateLastTapRef = useRef<{ cell: number; time: number } | null>(null)
+  const templateWrapRef = useRef<HTMLDivElement | null>(null)
+  const templateLiveImgElRef = useRef<SVGImageElement | null>(null)
+  const templateSwapGhostRef = useRef<HTMLDivElement | null>(null)
+  const templateWheelTimerRef = useRef<number | null>(null)
+  const templateWheelDraftRef = useRef<{ cellIndex: number; photo: CollageCellPhoto } | null>(null)
+  const templateCommitSeqRef = useRef(0)
+  const templateDragStateRef = useRef<{
+    cellIndex: number
+    startClientX: number
+    startClientY: number
+    startOffsetX: number
+    startOffsetY: number
+    maxPanX: number
+    maxPanY: number
+    pixelBBox: { x: number; y: number; width: number; height: number }
+    moved: boolean
+    isSwapping: boolean
+    swapTarget: number | null
+    latestPhoto: CollageCellPhoto
+    originalCollage: NonNullable<typeof collage>
+    cellCount: number
+  } | null>(null)
   const hitCanvasRef = useRef<HTMLCanvasElement | null>(null)
 
   const expandedGroupId = useMemo(() => {
@@ -724,15 +770,15 @@ export function CanvasStage({
           layout.scale,
           layout.left,
           layout.top,
-          !isCropping && !isMosaicMode,
+          !isCropping && !isMosaicMode && !isCutoutMode,
         )
         canvas.add(shapeNode)
-        if (!isCropping && !isMosaicMode && sh.id === selectedIdRef.current) {
+        if (!isCropping && !isMosaicMode && !isCutoutMode && sh.id === selectedIdRef.current) {
           canvas.setActiveObject(shapeNode)
         }
       })
 
-      const canInteract = !isCropping && !isMosaicMode
+      const canInteract = !isCropping && !isMosaicMode && !isCutoutMode
 
       overlayClones.forEach(({ item, node }) => {
         const srcW = node.width || item.width || 200
@@ -1107,6 +1153,7 @@ export function CanvasStage({
     zoom,
     isCropping,
     isMosaicMode,
+    isCutoutMode,
     cropShape,
     cropAspect,
     cropCornerRadius,
@@ -1361,7 +1408,7 @@ export function CanvasStage({
   // Sync programmatic selection changes
   useEffect(() => {
     const canvas = fabricRef.current
-    if (!canvas || applyingRef.current || isCropping || isMosaicMode) return
+    if (!canvas || applyingRef.current || isCropping || isMosaicMode || isCutoutMode) return
     const current = canvas.getActiveObject() as TaggedObject | undefined
     if (current?.data?.id === selectedId) return
 
@@ -1376,7 +1423,7 @@ export function CanvasStage({
     }
     canvas.requestRenderAll()
     applyingRef.current = false
-  }, [selectedId, isCropping, isMosaicMode])
+  }, [selectedId, isCropping, isMosaicMode, isCutoutMode])
 
   const isTemplateQuickReplaceActive = Boolean(
     image &&
@@ -1385,6 +1432,7 @@ export function CanvasStage({
       !templatePhotoEditMode &&
       !isCropping &&
       !isMosaicMode &&
+      !isCutoutMode &&
       imageBox.width > 0,
   )
 
@@ -1439,74 +1487,253 @@ export function CanvasStage({
     [setSelectedCollageCell],
   )
 
-  const applyTemplateCellFile = useCallback(
-    async (file: File, cellIndex: number) => {
-      if (!collage || !isSupportedImageFile(file)) return
-      try {
-        const src = await readFileAsDataUrl(file)
-        if (!src) return
-        const img = await loadHtmlImage(src)
-        const nextPhoto: CollageCellPhoto = {
-          src,
-          naturalWidth: img.naturalWidth,
-          naturalHeight: img.naturalHeight,
-          scale: 1,
-          offsetX: 0,
-          offsetY: 0,
-          rotation: 0,
-          fitMode: 'cover',
-          flipX: false,
-          flipY: false,
+  const commitTemplateCollage = useCallback(
+    (nextCollage: NonNullable<typeof collage>, recordHistory = true) => {
+      const seq = ++templateCommitSeqRef.current
+      void renderCollageImage(nextCollage).then((rendered) => {
+        if (seq !== templateCommitSeqRef.current) return
+        setCollage(nextCollage, rendered, recordHistory)
+        requestAnimationFrame(() => {
+          if (seq === templateCommitSeqRef.current) {
+            setCollageLivePreview(null)
+          }
+        })
+      })
+    },
+    [setCollage, setCollageLivePreview],
+  )
+
+  const applyTemplateLiveAttrs = useCallback(
+    (pixelBBox: { x: number; y: number; width: number; height: number }, photo: CollageCellPhoto) => {
+      const el = templateLiveImgElRef.current
+      if (!el) return
+      const attrs = buildSvgImageAttrs(pixelBBox, photo)
+      el.setAttribute('x', String(attrs.x))
+      el.setAttribute('y', String(attrs.y))
+      el.setAttribute('width', String(attrs.width))
+      el.setAttribute('height', String(attrs.height))
+      el.setAttribute('transform', attrs.transform)
+    },
+    [],
+  )
+
+  // Direct non-passive wheel zoom on Template photo slots (no need to click Adjust first)
+  useEffect(() => {
+    const wrap = templateWrapRef.current
+    if (!wrap || !isTemplateQuickReplaceActive || !collage) return
+    const onWheel = (e: globalThis.WheelEvent) => {
+      const hitCell = hitTestTemplateCell(e.clientX, e.clientY)
+      if (hitCell === null) return
+      const basePhoto =
+        templateWheelDraftRef.current?.cellIndex === hitCell
+          ? templateWheelDraftRef.current.photo
+          : collage.photos[hitCell]
+      if (!basePhoto) return
+
+      e.preventDefault()
+      e.stopPropagation()
+
+      const factor = Math.exp(-e.deltaY * 0.0022)
+      const minScale = basePhoto.fitMode === 'contain' ? 0.5 : 1
+      const nextScale = Math.max(minScale, Math.min(4, Number((basePhoto.scale * factor).toFixed(3))))
+      if (nextScale === basePhoto.scale) return
+
+      const nextPhoto: CollageCellPhoto = { ...basePhoto, scale: nextScale }
+      const isNewSession = templateWheelDraftRef.current?.cellIndex !== hitCell
+      templateWheelDraftRef.current = { cellIndex: hitCell, photo: nextPhoto }
+
+      if (isNewSession) {
+        setSelectedCollageCell(hitCell)
+        setCollageLivePreview({ cellIndex: hitCell, photo: nextPhoto })
+      } else {
+        const resolved = resolveTemplateDefinition(collage)
+        const cell = resolved.cells[hitCell]
+        if (cell) {
+          const geom = resolveCollageCellGeometry(
+            collage,
+            cell,
+            resolved.cells,
+            resolved.strokeMode,
+            true,
+          )
+          applyTemplateLiveAttrs(geom.pixelBBox, nextPhoto)
         }
-        const nextCollage = {
-          ...collage,
-          photos: {
-            ...collage.photos,
-            [cellIndex]: nextPhoto,
-          },
-        }
-        const rendered = await renderCollageImage(nextCollage)
-        setSelectedCollageCell(cellIndex)
-        setCollage(nextCollage, rendered, true)
-      } catch {
-        // Ignore invalid/unreadable file
       }
+
+      if (templateWheelTimerRef.current !== null) {
+        window.clearTimeout(templateWheelTimerRef.current)
+      }
+      templateWheelTimerRef.current = window.setTimeout(() => {
+        templateWheelTimerRef.current = null
+        const draft = templateWheelDraftRef.current
+        templateWheelDraftRef.current = null
+        if (!draft) return
+        commitTemplateCollage(
+          {
+            ...collage,
+            photos: {
+              ...collage.photos,
+              [draft.cellIndex]: draft.photo,
+            },
+          },
+          true,
+        )
+      }, 140)
+    }
+
+    wrap.addEventListener('wheel', onWheel, { passive: false })
+    return () => {
+      wrap.removeEventListener('wheel', onWheel)
+      if (templateWheelTimerRef.current !== null) {
+        window.clearTimeout(templateWheelTimerRef.current)
+        templateWheelTimerRef.current = null
+      }
+    }
+  }, [
+    applyTemplateLiveAttrs,
+    collage,
+    commitTemplateCollage,
+    hitTestTemplateCell,
+    isTemplateQuickReplaceActive,
+    setCollageLivePreview,
+    setSelectedCollageCell,
+  ])
+
+  const applyTemplateCellFiles = useCallback(
+    async (files: FileList | File[], startCellIndex: number) => {
+      if (!collage) return
+      const validFiles = Array.from(files).filter(isSupportedImageFile)
+      if (validFiles.length === 0) return
+      const resolved = resolveTemplateDefinition(collage)
+      const total = resolved.cells.length
+      if (total === 0) return
+
+      const loaded = await Promise.all(
+        validFiles.map(async (file): Promise<CollageCellPhoto | null> => {
+          try {
+            const src = await readFileAsDataUrl(file)
+            if (!src) return null
+            const img = await loadHtmlImage(src)
+            return createCollageCellPhoto(src, img.naturalWidth, img.naturalHeight, 'cover')
+          } catch {
+            return null
+          }
+        }),
+      )
+      const valid = loaded.filter((p): p is CollageCellPhoto => p !== null)
+      if (valid.length === 0) return
+
+      const nextPhotos = { ...collage.photos }
+      valid.forEach((p, idx) => {
+        nextPhotos[(startCellIndex + idx) % total] = p
+      })
+      const nextCollage = { ...collage, photos: nextPhotos }
+      const rendered = await renderCollageImage(nextCollage)
+      setSelectedCollageCell(startCellIndex)
+      setCollage(nextCollage, rendered, true)
     },
     [collage, setCollage, setSelectedCollageCell],
   )
 
   const handleTemplateReplaceInputChange = (e: ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0]
-    e.target.value = ''
-    if (file) {
-      void applyTemplateCellFile(file, templateReplaceCellRef.current)
+    const files = e.target.files
+    if (files && files.length > 0) {
+      void applyTemplateCellFiles(files, templateReplaceCellRef.current)
     }
+    e.target.value = ''
+  }
+
+  const handleCanvasDragOver = (e: DragEvent<HTMLDivElement>) => {
+    e.preventDefault()
+    if (!isDraggingFile) setIsDraggingFile(true)
+    if (isTemplateQuickReplaceActive && collage) {
+      const hitCell = hitTestTemplateCell(e.clientX, e.clientY)
+      const isSwap = Array.from(e.dataTransfer.types).includes(COLLAGE_CELL_DRAG_MIME)
+      const nextLabel =
+        hitCell !== null
+          ? isSwap
+            ? collage.photos[hitCell]
+              ? `Drop to swap #${hitCell + 1}`
+              : `Move to #${hitCell + 1}`
+            : 'Drop photo to fit'
+          : 'Drop photo to fit'
+      if (dragTemplateRef.current.cell !== hitCell || dragTemplateRef.current.label !== nextLabel) {
+        dragTemplateRef.current = { cell: hitCell, label: nextLabel }
+        setDragTargetTemplateCell(hitCell)
+        setDragTemplateLabel(nextLabel)
+      }
+    } else if (dragTemplateRef.current.cell !== null) {
+      dragTemplateRef.current = { cell: null, label: 'Drop photo to fit' }
+      setDragTargetTemplateCell(null)
+    }
+  }
+
+  const handleCanvasDragLeave = (e: DragEvent<HTMLDivElement>) => {
+    if (e.currentTarget.contains(e.relatedTarget as Node | null)) return
+    setIsDraggingFile(false)
+    dragTemplateRef.current = { cell: null, label: 'Drop photo to fit' }
+    setDragTargetTemplateCell(null)
   }
 
   const handleDrop = (e: DragEvent<HTMLDivElement>) => {
     e.preventDefault()
     setIsDraggingFile(false)
+    dragTemplateRef.current = { cell: null, label: 'Drop photo to fit' }
+    setDragTargetTemplateCell(null)
     if ((activeTab === 'collage' || (activeTab === 'templates' && templatePhotoEditMode)) && collage) return
-    const file = e.dataTransfer.files?.[0]
-    if (!file) return
-    if (isTemplateQuickReplaceActive) {
+
+    if (isTemplateQuickReplaceActive && collage) {
       const hitCell = hitTestTemplateCell(e.clientX, e.clientY)
-      if (hitCell !== null) {
-        void applyTemplateCellFile(file, hitCell)
+      const draggedCellRaw = e.dataTransfer.getData(COLLAGE_CELL_DRAG_MIME)
+      if (draggedCellRaw !== '' && hitCell !== null) {
+        const sourceIndex = Number(draggedCellRaw)
+        if (Number.isInteger(sourceIndex) && sourceIndex >= 0 && sourceIndex !== hitCell) {
+          const nextPhotos = swapCollagePhotos(collage.photos, sourceIndex, hitCell)
+          const nextCollage = { ...collage, photos: nextPhotos }
+          void renderCollageImage(nextCollage).then((rendered) => {
+            setSelectedCollageCell(hitCell)
+            setCollage(nextCollage, rendered, true)
+          })
+        }
+        return
+      }
+      if (e.dataTransfer.files?.length && hitCell !== null) {
+        void applyTemplateCellFiles(e.dataTransfer.files, hitCell)
         return
       }
     }
+
+    const file = e.dataTransfer.files?.[0]
+    if (!file) return
     onDropFile(file)
   }
 
   const hasChanges = hasPendingAdjustments(adjustments, filter, frame)
+  const isTextSelected = Boolean(
+    texts.some((t) => t.id === selectedId || t.groupId === selectedId) ||
+      textGraphics.some((g) => g.id === selectedId || g.groupId === selectedId),
+  )
   const showTextToolbar = Boolean(
     image &&
       !isCropping &&
       !isMosaicMode &&
-      (activeTab === 'text' ||
-        texts.some((t) => t.id === selectedId || t.groupId === selectedId) ||
-        textGraphics.some((g) => g.id === selectedId || g.groupId === selectedId)),
+      !isCutoutMode &&
+      collageZoomEditCell === null &&
+      (isTextSelected || activeTab === 'text'),
+  )
+  const showImageEditToolbar = Boolean(
+    image &&
+      !showTextToolbar &&
+      !isCropping &&
+      !isMosaicMode &&
+      !isCutoutMode &&
+      collageZoomEditCell === null &&
+      collage &&
+      selectedCollageCell !== null &&
+      (activeTab === 'collage' ||
+        activeTab === 'templates' ||
+        activeTab === 'adjust' ||
+        activeTab === 'filters'),
   )
   const displayZoomPct =
     zoom === 'fit'
@@ -1529,13 +1756,11 @@ export function CanvasStage({
         className="hidden"
       />
       {showTextToolbar && <TextToolbar />}
+      {showImageEditToolbar && <ImageEditToolbar />}
       <div
         ref={containerRef}
-        onDragOver={(e) => {
-          e.preventDefault()
-          setIsDraggingFile(true)
-        }}
-        onDragLeave={() => setIsDraggingFile(false)}
+        onDragOver={handleCanvasDragOver}
+        onDragLeave={handleCanvasDragLeave}
         onDrop={handleDrop}
         className="relative min-h-0 min-w-0 flex-1 overflow-auto overscroll-contain"
       >
@@ -1579,17 +1804,151 @@ export function CanvasStage({
           />
         )}
         <div
+          ref={templateWrapRef}
           className="relative"
           onPointerDown={(e) => {
-            if (!isTemplateQuickReplaceActive) {
+            if (!isTemplateQuickReplaceActive || !collage) {
               templateClickStartRef.current = null
               return
             }
             const canvas = fabricRef.current
             const hasTarget = Boolean(canvas?.findTarget(e.nativeEvent).target)
             templateClickStartRef.current = { x: e.clientX, y: e.clientY, hadTarget: hasTarget }
+            if (hasTarget) return
+
+            // Flush any pending wheel zoom before starting drag
+            let baseCollage = collage
+            if (templateWheelTimerRef.current !== null && templateWheelDraftRef.current) {
+              window.clearTimeout(templateWheelTimerRef.current)
+              templateWheelTimerRef.current = null
+              const draft = templateWheelDraftRef.current
+              templateWheelDraftRef.current = null
+              baseCollage = {
+                ...collage,
+                photos: { ...collage.photos, [draft.cellIndex]: draft.photo },
+              }
+            }
+
+            const hitCell = hitTestTemplateCell(e.clientX, e.clientY)
+            if (hitCell === null) return
+            const photo = baseCollage.photos[hitCell]
+            setSelectedCollageCell(hitCell)
+            if (!photo) return
+
+            const resolved = resolveTemplateDefinition(baseCollage)
+            const cell = resolved.cells[hitCell]
+            if (!cell) return
+            const geom = resolveCollageCellGeometry(
+              baseCollage,
+              cell,
+              resolved.cells,
+              resolved.strokeMode,
+              true,
+            )
+            const { maxPanX, maxPanY } = computeCellCoverDrawMetrics(geom.pixelBBox, photo)
+            e.currentTarget.setPointerCapture(e.pointerId)
+            templateDragStateRef.current = {
+              cellIndex: hitCell,
+              startClientX: e.clientX,
+              startClientY: e.clientY,
+              startOffsetX: photo.offsetX,
+              startOffsetY: photo.offsetY,
+              maxPanX,
+              maxPanY,
+              pixelBBox: geom.pixelBBox,
+              moved: false,
+              isSwapping: false,
+              swapTarget: null,
+              latestPhoto: photo,
+              originalCollage: baseCollage,
+              cellCount: resolved.cells.length,
+            }
           }}
           onPointerMove={(e) => {
+            const drag = templateDragStateRef.current
+            if (drag) {
+              const originPhoto = drag.originalCollage.photos[drag.cellIndex]
+              if (!originPhoto) return
+              const dxScreen = e.clientX - drag.startClientX
+              const dyScreen = e.clientY - drag.startClientY
+              if (!drag.moved && Math.hypot(dxScreen, dyScreen) <= 4) return
+              const justStarted = !drag.moved
+              drag.moved = true
+
+              const canSwap = drag.cellCount > 1
+              const hoveredIdx = canSwap ? hitTestTemplateCell(e.clientX, e.clientY) : drag.cellIndex
+
+              // Cross-cell drag-and-drop swap directly on Template canvas
+              if (canSwap && hoveredIdx !== null && hoveredIdx !== drag.cellIndex) {
+                if (!drag.isSwapping) {
+                  drag.isSwapping = true
+                  setCollageLivePreview(null)
+                  setTemplateSwapGhostSrc(originPhoto.src)
+                }
+                if (drag.swapTarget !== hoveredIdx) {
+                  drag.swapTarget = hoveredIdx
+                  const label = drag.originalCollage.photos[hoveredIdx]
+                    ? `Swap with #${hoveredIdx + 1}`
+                    : `Move to #${hoveredIdx + 1}`
+                  setDragTargetTemplateCell(hoveredIdx)
+                  setDragTemplateLabel(label)
+                }
+                const el = canvasElRef.current
+                const ghost = templateSwapGhostRef.current
+                if (el && ghost) {
+                  const rect = el.getBoundingClientRect()
+                  ghost.style.transform = `translate3d(${e.clientX - rect.left}px, ${e.clientY - rect.top}px, 0) translate(-50%, -50%)`
+                }
+                return
+              }
+
+              if (drag.isSwapping) {
+                if (drag.swapTarget !== null) {
+                  drag.swapTarget = null
+                  setDragTargetTemplateCell(null)
+                }
+                if (hoveredIdx === drag.cellIndex) {
+                  drag.isSwapping = false
+                  setTemplateSwapGhostSrc(null)
+                  setCollageLivePreview({ cellIndex: drag.cellIndex, photo: drag.latestPhoto })
+                } else {
+                  const el = canvasElRef.current
+                  const ghost = templateSwapGhostRef.current
+                  if (el && ghost) {
+                    const rect = el.getBoundingClientRect()
+                    ghost.style.transform = `translate3d(${e.clientX - rect.left}px, ${e.clientY - rect.top}px, 0) translate(-50%, -50%)`
+                  }
+                  return
+                }
+              }
+
+              // Within slot: live 60/120 FPS SVG pan
+              if (drag.maxPanX <= 0 && drag.maxPanY <= 0) return
+              const safeScale = imageBox.width / Math.max(1, drag.originalCollage.width)
+              const dxCanvas = dxScreen / (safeScale || 1)
+              const dyCanvas = dyScreen / (safeScale || 1)
+              const nextOffsetX =
+                drag.maxPanX > 0
+                  ? Math.max(-1, Math.min(1, drag.startOffsetX + dxCanvas / drag.maxPanX))
+                  : 0
+              const nextOffsetY =
+                drag.maxPanY > 0
+                  ? Math.max(-1, Math.min(1, drag.startOffsetY + dyCanvas / drag.maxPanY))
+                  : 0
+              const nextPhoto: CollageCellPhoto = {
+                ...originPhoto,
+                offsetX: nextOffsetX,
+                offsetY: nextOffsetY,
+              }
+              drag.latestPhoto = nextPhoto
+              if (justStarted || !templateLiveImgElRef.current) {
+                setCollageLivePreview({ cellIndex: drag.cellIndex, photo: nextPhoto })
+              } else {
+                applyTemplateLiveAttrs(drag.pixelBBox, nextPhoto)
+              }
+              return
+            }
+
             if (!isTemplateQuickReplaceActive) {
               if (hoveredTemplateCell !== null) setHoveredTemplateCell(null)
               return
@@ -1603,8 +1962,73 @@ export function CanvasStage({
             const hit = hitTestTemplateCell(e.clientX, e.clientY)
             if (hit !== hoveredTemplateCell) setHoveredTemplateCell(hit)
           }}
+          onPointerUp={(e) => {
+            const drag = templateDragStateRef.current
+            if (!drag) return
+            templateDragStateRef.current = null
+            setTemplateSwapGhostSrc(null)
+            setDragTargetTemplateCell(null)
+            if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+              e.currentTarget.releasePointerCapture(e.pointerId)
+            }
+
+            if (drag.isSwapping) {
+              setCollageLivePreview(null)
+              const targetIdx = drag.swapTarget
+              if (targetIdx !== null && targetIdx !== drag.cellIndex) {
+                const nextPhotos = swapCollagePhotos(
+                  drag.originalCollage.photos,
+                  drag.cellIndex,
+                  targetIdx,
+                )
+                setSelectedCollageCell(targetIdx)
+                commitTemplateCollage({ ...drag.originalCollage, photos: nextPhotos }, true)
+              }
+              return
+            }
+
+            if (drag.moved) {
+              if (drag.maxPanX > 0 || drag.maxPanY > 0) {
+                commitTemplateCollage(
+                  {
+                    ...drag.originalCollage,
+                    photos: {
+                      ...drag.originalCollage.photos,
+                      [drag.cellIndex]: drag.latestPhoto,
+                    },
+                  },
+                  true,
+                )
+              } else {
+                setCollageLivePreview(null)
+              }
+              return
+            }
+          }}
+          onPointerCancel={(e) => {
+            const drag = templateDragStateRef.current
+            if (!drag) return
+            templateDragStateRef.current = null
+            setTemplateSwapGhostSrc(null)
+            setDragTargetTemplateCell(null)
+            setCollageLivePreview(null)
+            if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+              e.currentTarget.releasePointerCapture(e.pointerId)
+            }
+          }}
           onPointerLeave={() => {
-            if (hoveredTemplateCell !== null) setHoveredTemplateCell(null)
+            if (hoveredTemplateCell !== null && !templateDragStateRef.current) {
+              setHoveredTemplateCell(null)
+            }
+          }}
+          onDoubleClick={(e) => {
+            if (!isTemplateQuickReplaceActive || !collage) return
+            const canvas = fabricRef.current
+            if (canvas?.findTarget(e.nativeEvent).target) return
+            const hit = hitTestTemplateCell(e.clientX, e.clientY)
+            if (hit !== null && collage.photos[hit]) {
+              setCollageZoomEditCell(hit)
+            }
           }}
           onClick={(e) => {
             const start = templateClickStartRef.current
@@ -1615,11 +2039,21 @@ export function CanvasStage({
             if (canvas?.findTarget(e.nativeEvent).target) return
             const hit = hitTestTemplateCell(e.clientX, e.clientY)
             if (hit !== null) {
-              openTemplateCellReplacePicker(hit)
+              setSelectedId(null)
+              setSelectedCollageCell(hit)
+              const now = Date.now()
+              const prev = templateLastTapRef.current
+              if (prev && prev.cell === hit && now - prev.time < 320 && collage?.photos[hit]) {
+                templateLastTapRef.current = null
+                setCollageZoomEditCell(hit)
+              } else {
+                templateLastTapRef.current = { cell: hit, time: now }
+              }
             }
           }}
           style={{
-            cursor: isTemplateQuickReplaceActive && hoveredTemplateCell !== null ? 'pointer' : undefined,
+            cursor:
+              isTemplateQuickReplaceActive && hoveredTemplateCell !== null ? 'grab' : undefined,
           }}
         >
           <canvas ref={canvasElRef} className="block" />
@@ -1631,8 +2065,32 @@ export function CanvasStage({
             imageBox={imageBox}
             hoveredCell={hoveredTemplateCell}
             selectedCell={selectedCollageCell}
-            onReplaceCell={openTemplateCellReplacePicker}
+            dragTargetCell={dragTargetTemplateCell}
+            dragLabel={dragTemplateLabel}
           />
+        )}
+
+        {isTemplateQuickReplaceActive && collage && collageLivePreview && (
+          <CollageLiveCellPreview
+            collage={collage}
+            imageBox={imageBox}
+            preview={collageLivePreview}
+            liveImageRef={templateLiveImgElRef}
+          />
+        )}
+
+        {templateSwapGhostSrc && (
+          <div
+            ref={templateSwapGhostRef}
+            style={{ left: 0, top: 0, transform: 'translate3d(-9999px, -9999px, 0)' }}
+            className="pointer-events-none absolute z-40 h-14 w-14 overflow-hidden rounded-xl border-2 border-teal-500 bg-white shadow-xl ring-4 ring-teal-500/20 will-change-transform"
+          >
+            <img
+              src={templateSwapGhostSrc}
+              alt="Moving photo"
+              className="h-full w-full object-cover opacity-95"
+            />
+          </div>
         )}
 
         {image &&
@@ -1640,6 +2098,8 @@ export function CanvasStage({
           collage &&
           !isCropping &&
           !isMosaicMode &&
+          !isCutoutMode &&
+          collageZoomEditCell === null &&
           imageBox.width > 0 && (
             <CollageCanvasOverlay
               imageBox={imageBox}
@@ -1648,6 +2108,14 @@ export function CanvasStage({
               onDoneTemplatePhotoEdit={() => setTemplatePhotoEditMode(false)}
             />
           )}
+
+        {image && collage && collageZoomEditCell !== null && imageBox.width > 0 && (
+          <CellZoomEditOverlay key={collageZoomEditCell} imageBox={imageBox} />
+        )}
+
+        {image && isCutoutMode && imageBox.width > 0 && (
+          <CutoutCanvasOverlay imageBox={imageBox} previewSrc={previewSrc} />
+        )}
 
         {image && isCropping && (
           <svg

@@ -7,10 +7,69 @@ import {
   findStaticCollageTemplate,
   type StaticTemplateDecoration,
 } from '@/lib/collageTemplates'
+import {
+  hasPendingAdjustments,
+  renderProcessedCanvasAsync,
+} from '@/lib/imageProcessing/adjustments'
 import { loadHtmlImage } from '@/lib/imageProcessing/transforms'
-import type { CollageCellPhoto, CollageState, ImageState } from '@/types/editor'
+import {
+  DEFAULT_ADJUSTMENTS,
+  DEFAULT_FILTER,
+  DEFAULT_FRAME,
+  type CollageCellPhoto,
+  type CollageState,
+  type ImageState,
+} from '@/types/editor'
 
 const collageImgCache = new Map<string, HTMLImageElement>()
+const processedCellCache = new Map<string, HTMLCanvasElement>()
+
+function cellStyleCacheKey(photo: CollageCellPhoto): string | null {
+  const adj = photo.adjustments
+  const flt = photo.filter
+  if (!adj && !flt) return null
+  const safeAdj = adj ?? DEFAULT_ADJUSTMENTS
+  const safeFlt = flt ?? DEFAULT_FILTER
+  if (!hasPendingAdjustments(safeAdj, safeFlt, DEFAULT_FRAME)) return null
+  return `${photo.src.slice(0, 80)}|${photo.src.length}|${JSON.stringify(safeAdj)}|${JSON.stringify(safeFlt)}`
+}
+
+async function getProcessedCellDrawable(
+  photo: CollageCellPhoto,
+  baseImg: HTMLImageElement,
+): Promise<HTMLImageElement | HTMLCanvasElement> {
+  const key = cellStyleCacheKey(photo)
+  if (!key) return baseImg
+  const cached = processedCellCache.get(key)
+  if (cached) return cached
+
+  const maxSide = 1400
+  const scale = Math.min(1, maxSide / Math.max(baseImg.naturalWidth, baseImg.naturalHeight, 1))
+  const w = Math.max(1, Math.round(baseImg.naturalWidth * scale))
+  const h = Math.max(1, Math.round(baseImg.naturalHeight * scale))
+  const srcCanvas = document.createElement('canvas')
+  srcCanvas.width = w
+  srcCanvas.height = h
+  const sCtx = srcCanvas.getContext('2d')
+  if (!sCtx) return baseImg
+  sCtx.drawImage(baseImg, 0, 0, w, h)
+
+  const processed = await renderProcessedCanvasAsync(
+    srcCanvas,
+    w,
+    h,
+    photo.adjustments ?? DEFAULT_ADJUSTMENTS,
+    photo.filter ?? DEFAULT_FILTER,
+    1,
+    DEFAULT_FRAME,
+  )
+  if (processedCellCache.size > 24) {
+    const oldest = processedCellCache.keys().next().value
+    if (oldest) processedCellCache.delete(oldest)
+  }
+  processedCellCache.set(key, processed)
+  return processed
+}
 
 async function getCachedCollageImg(src: string): Promise<HTMLImageElement> {
   const cached = collageImgCache.get(src)
@@ -27,6 +86,8 @@ async function getCachedCollageImg(src: string): Promise<HTMLImageElement> {
 export type ResolvedCellGeometry = {
   /** Path string in normalized 0..100 canvas coordinates (for SVG overlay) */
   overlayPathD: string
+  /** Path string in actual canvas pixel coordinates (for 1:1 live SVG clipPath preview) */
+  pixelPathD: string
   /** Bounding box in normalized 0..100 canvas coordinates */
   overlayBBox: { x: number; y: number; width: number; height: number }
   /** Bounding box in actual canvas pixel coordinates */
@@ -134,6 +195,7 @@ export function resolveCollageCellGeometry(
 
     return {
       overlayPathD,
+      pixelPathD,
       overlayBBox: { x: ox, y: oy, width: ow, height: oh },
       pixelBBox: { x: px1, y: py1, width: cw, height: ch },
       pixelPath2D: new Path2D(pixelPathD),
@@ -200,9 +262,11 @@ export function resolveCollageCellGeometry(
   const normOffY = (offsetY / height) * 100
 
   const overlayPathD = transformSvgPathForOverlay(rawD, normScaleX, normScaleY, normOffX, normOffY)
+  const pixelPathD = transformSvgPathForOverlay(rawD, sx, sy, offsetX, offsetY)
 
   return {
     overlayPathD,
+    pixelPathD,
     overlayBBox: { x: ox, y: oy, width: ow, height: oh },
     pixelBBox: { x: px, y: py, width: pw, height: ph },
     pixelPath2D,
@@ -253,6 +317,80 @@ function transformSvgPathForOverlay(
     }
   }
   return out.join(' ')
+}
+
+export const COLLAGE_CELL_DRAG_MIME = 'application/x-collage-cell-index'
+
+export function createCollageCellPhoto(
+  src: string,
+  naturalWidth: number,
+  naturalHeight: number,
+  fitMode: 'cover' | 'contain' = 'cover',
+): CollageCellPhoto {
+  return {
+    src,
+    naturalWidth: Math.max(1, naturalWidth || 800),
+    naturalHeight: Math.max(1, naturalHeight || 800),
+    scale: 1,
+    offsetX: 0,
+    offsetY: 0,
+    rotation: 0,
+    fitMode,
+    flipX: false,
+    flipY: false,
+  }
+}
+
+export function swapCollagePhotos(
+  photos: Record<number, CollageCellPhoto>,
+  fromIndex: number,
+  toIndex: number,
+): Record<number, CollageCellPhoto> {
+  if (fromIndex === toIndex) return photos
+  const nextPhotos = { ...photos }
+  const source = nextPhotos[fromIndex]
+  const target = nextPhotos[toIndex]
+
+  if (target) {
+    nextPhotos[fromIndex] = {
+      ...target,
+      scale: 1,
+      offsetX: 0,
+      offsetY: 0,
+    }
+  } else {
+    delete nextPhotos[fromIndex]
+  }
+
+  if (source) {
+    nextPhotos[toIndex] = {
+      ...source,
+      scale: 1,
+      offsetX: 0,
+      offsetY: 0,
+    }
+  } else {
+    delete nextPhotos[toIndex]
+  }
+
+  return nextPhotos
+}
+
+export function setAllPhotosFitMode(
+  photos: Record<number, CollageCellPhoto>,
+  fitMode: 'cover' | 'contain',
+): Record<number, CollageCellPhoto> {
+  const next: Record<number, CollageCellPhoto> = {}
+  for (const [key, photo] of Object.entries(photos)) {
+    next[Number(key)] = {
+      ...photo,
+      fitMode,
+      scale: 1,
+      offsetX: 0,
+      offsetY: 0,
+    }
+  }
+  return next
 }
 
 export function computeCellCoverDrawMetrics(
@@ -363,13 +501,25 @@ function drawDecorations(
   })
 }
 
-export async function renderCollageImage(collage: CollageState): Promise<ImageState> {
+let sharedRenderCanvas: HTMLCanvasElement | null = null
+
+function getSharedRenderCanvas(width: number, height: number): HTMLCanvasElement {
+  if (!sharedRenderCanvas) {
+    sharedRenderCanvas = document.createElement('canvas')
+  }
+  if (sharedRenderCanvas.width !== width) sharedRenderCanvas.width = width
+  if (sharedRenderCanvas.height !== height) sharedRenderCanvas.height = height
+  return sharedRenderCanvas
+}
+
+export async function renderCollageImage(
+  collage: CollageState,
+  options?: { preview?: boolean },
+): Promise<ImageState> {
   const { cells, strokeMode, isStaticTemplate, staticTemplate } =
     resolveTemplateDefinition(collage)
 
-  const canvas = document.createElement('canvas')
-  canvas.width = collage.width
-  canvas.height = collage.height
+  const canvas = getSharedRenderCanvas(collage.width, collage.height)
   const ctx = canvas.getContext('2d')
 
   if (!ctx || cells.length === 0) {
@@ -399,6 +549,21 @@ export async function renderCollageImage(collage: CollageState): Promise<ImageSt
     }),
   )
 
+  const cellDrawables = new Map<number, HTMLImageElement | HTMLCanvasElement>()
+  await Promise.all(
+    Object.entries(collage.photos).map(async ([idxStr, photo]) => {
+      const idx = Number(idxStr)
+      const baseImg = loadedImages.get(photo.src)
+      if (!baseImg) return
+      try {
+        const drawable = await getProcessedCellDrawable(photo, baseImg)
+        cellDrawables.set(idx, drawable)
+      } catch {
+        cellDrawables.set(idx, baseImg)
+      }
+    }),
+  )
+
   const orderedCells = cells
     .map((cell, index) => ({ cell, index }))
     .sort((a, b) => (a.cell.zIndex ?? 0) - (b.cell.zIndex ?? 0) || a.index - b.index)
@@ -415,7 +580,7 @@ export async function renderCollageImage(collage: CollageState): Promise<ImageSt
       isStaticTemplate,
     )
     const photo = collage.photos[index]
-    const imgEl = photo ? loadedImages.get(photo.src) : undefined
+    const imgEl = cellDrawables.get(index) ?? (photo ? loadedImages.get(photo.src) : undefined)
 
     // Optional mat frame behind cell (for static templates like Fashion Collection & Travel Anywhere)
     if (staticTemplate?.cellFrameStyle) {
@@ -442,7 +607,7 @@ export async function renderCollageImage(collage: CollageState): Promise<ImageSt
 
     if (photo && imgEl) {
       if (photo.fitMode === 'contain') {
-        ctx.fillStyle = '#f8fafc'
+        ctx.fillStyle = collage.borderColor || '#f8fafc'
         ctx.fillRect(0, 0, collage.width, collage.height)
       }
       const { cx, cy, drawW, drawH } = computeCellCoverDrawMetrics(geom.pixelBBox, photo)
@@ -485,8 +650,12 @@ export async function renderCollageImage(collage: CollageState): Promise<ImageSt
     drawDecorations(ctx, staticTemplate.decorationsAfter, collage.width, collage.height)
   }
 
+  const src = options?.preview
+    ? canvas.toDataURL('image/webp', 0.88)
+    : canvas.toDataURL('image/png')
+
   return {
-    src: canvas.toDataURL('image/png'),
+    src,
     width: collage.width,
     height: collage.height,
   }

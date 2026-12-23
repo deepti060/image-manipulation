@@ -5,9 +5,15 @@ import { useCallback, useEffect, useRef, useState, type ChangeEvent } from 'reac
 import { CanvasStage } from '@/components/editor/CanvasStage'
 import { EditorHeader } from '@/components/editor/EditorHeader'
 import { EditorSidebar } from '@/components/editor/EditorSidebar'
+import { RightEdgePanel } from '@/components/editor/RightEdgePanel'
 import { useDebouncePreview } from '@/hooks/useDebouncePreview'
 import { useEditorShortcuts } from '@/hooks/useEditorShortcuts'
-import { IMAGE_FILE_ACCEPT, isSupportedImageFile, readFileAsDataUrl } from '@/lib/imageFiles'
+import {
+  IMAGE_FILE_ACCEPT,
+  isSupportedImageFile,
+  readFileAsDataUrl,
+  SUPPORTED_FORMATS_LABEL,
+} from '@/lib/imageFiles'
 import { cropImageByShape } from '@/lib/imageProcessing/crop'
 import { exportComposition, loadHtmlImage } from '@/lib/imageProcessing/transforms'
 import { useEditorStore } from '@/store/editorStore'
@@ -133,7 +139,7 @@ export function ImageEditor() {
   const handleFile = useCallback(
     (file: File) => {
       if (!isSupportedImageFile(file)) {
-        setEditorError('Choose a supported image file (PNG, JPG, JPEG, WEBP, SVG, GIF, BMP, AVIF).')
+        setEditorError(`Choose a supported image file (${SUPPORTED_FORMATS_LABEL}).`)
         return
       }
       setEditorError(null)
@@ -141,7 +147,14 @@ export function ImageEditor() {
         .then(async (src) => {
           if (!src) return
           const img = await loadHtmlImage(src)
-          loadImage({ src, width: img.naturalWidth, height: img.naturalHeight }, Boolean(image))
+          loadImage(
+            {
+              src,
+              width: Math.max(1, img.naturalWidth || 800),
+              height: Math.max(1, img.naturalHeight || 800),
+            },
+            Boolean(image),
+          )
         })
         .catch(() => {
           setEditorError('This image could not be opened. Try another file or format.')
@@ -242,6 +255,7 @@ export function ImageEditor() {
           onDropFile={handleFile}
           onSelectSample={handleSampleImage}
         />
+        <RightEdgePanel />
       </div>
     </main>
   )
