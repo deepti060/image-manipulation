@@ -395,6 +395,7 @@ export function CanvasStage({
       }
       const { kind, id } = active.data
       setSelectedId(id)
+      setSelectedCollageCell(null)
       if (kind === 'text' || kind === 'textGraphic' || kind === 'textGroup') setActiveTab('text')
       else if (kind === 'shape') setActiveTab('shapes')
     }
@@ -1427,7 +1428,7 @@ export function CanvasStage({
 
   const isTemplateQuickReplaceActive = Boolean(
     image &&
-      activeTab === 'templates' &&
+      activeTab !== 'collage' &&
       collage?.activeStaticTemplateId &&
       !templatePhotoEditMode &&
       !isCropping &&
@@ -1719,7 +1720,7 @@ export function CanvasStage({
       !isMosaicMode &&
       !isCutoutMode &&
       collageZoomEditCell === null &&
-      (isTextSelected || activeTab === 'text'),
+      (isTextSelected || (activeTab === 'text' && selectedCollageCell === null)),
   )
   const showImageEditToolbar = Boolean(
     image &&
@@ -1733,7 +1734,8 @@ export function CanvasStage({
       (activeTab === 'collage' ||
         activeTab === 'templates' ||
         activeTab === 'adjust' ||
-        activeTab === 'filters'),
+        activeTab === 'filters' ||
+        Boolean(collage.activeStaticTemplateId)),
   )
   const displayZoomPct =
     zoom === 'fit'
@@ -1832,6 +1834,11 @@ export function CanvasStage({
             const hitCell = hitTestTemplateCell(e.clientX, e.clientY)
             if (hitCell === null) return
             const photo = baseCollage.photos[hitCell]
+            if (canvas?.getActiveObject()) {
+              canvas.discardActiveObject()
+              canvas.requestRenderAll()
+            }
+            setSelectedId(null)
             setSelectedCollageCell(hitCell)
             if (!photo) return
 
@@ -2041,6 +2048,10 @@ export function CanvasStage({
             if (hit !== null) {
               setSelectedId(null)
               setSelectedCollageCell(hit)
+              if (!collage?.photos[hit]) {
+                openTemplateCellReplacePicker(hit)
+                return
+              }
               const now = Date.now()
               const prev = templateLastTapRef.current
               if (prev && prev.cell === hit && now - prev.time < 320 && collage?.photos[hit]) {
@@ -2067,6 +2078,8 @@ export function CanvasStage({
             selectedCell={selectedCollageCell}
             dragTargetCell={dragTargetTemplateCell}
             dragLabel={dragTemplateLabel}
+            hideActions={Boolean(collageLivePreview || templateSwapGhostSrc)}
+            onReplaceCell={openTemplateCellReplacePicker}
           />
         )}
 
@@ -2205,7 +2218,11 @@ export function CanvasStage({
 
       {/* Bottom Floating Workspace Controls: Image Specs, Compare, Zoom */}
       {image && (
-        <div className="pointer-events-none sticky bottom-2 left-0 right-0 z-10 flex items-center justify-end px-2 sm:bottom-3 sm:justify-between sm:px-4">
+        <div
+          className={`pointer-events-none sticky left-0 right-0 z-10 flex items-center justify-end px-2 sm:bottom-3 sm:justify-between sm:px-4 ${
+            showImageEditToolbar ? 'bottom-16' : 'bottom-2'
+          }`}
+        >
           <div className="pointer-events-auto hidden items-center gap-2 rounded-lg border border-slate-200/90 bg-white/90 px-2.5 py-1.5 text-[11px] font-medium text-slate-600 shadow-sm backdrop-blur-md dark:border-slate-800 dark:bg-slate-900/90 dark:text-slate-300 sm:flex">
             <span className="tabular-nums">
               {image.width} × {image.height} px

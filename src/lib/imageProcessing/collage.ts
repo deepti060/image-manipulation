@@ -5,6 +5,7 @@ import {
 } from '@/lib/collageLayouts'
 import {
   findStaticCollageTemplate,
+  type StaticCollageTemplate,
   type StaticTemplateDecoration,
 } from '@/lib/collageTemplates'
 import {
@@ -501,6 +502,51 @@ function drawDecorations(
   })
 }
 
+export async function extractTemplateDefaultPhotos(
+  tpl: StaticCollageTemplate,
+): Promise<Record<number, CollageCellPhoto>> {
+  const photos: Record<number, CollageCellPhoto> = {}
+  if (!tpl.backgroundImageSrc) {
+    await Promise.all(
+      tpl.cells.map(async (_, idx) => {
+        const src = tpl.defaultPhotoSrcs[idx % tpl.defaultPhotoSrcs.length]
+        if (!src) return
+        try {
+          const img = await loadHtmlImage(src)
+          photos[idx] = createCollageCellPhoto(src, img.naturalWidth, img.naturalHeight, 'cover')
+        } catch {
+          // Skip if sample image fails
+        }
+      }),
+    )
+    return photos
+  }
+
+  const baseImg = await getCachedCollageImg(tpl.backgroundImageSrc)
+  const srcW = baseImg.naturalWidth || tpl.width
+  const srcH = baseImg.naturalHeight || tpl.height
+
+  tpl.cells.forEach((cell, idx) => {
+    const sx = Math.max(0, Math.round((cell.bbox.x / 100) * srcW))
+    const sy = Math.max(0, Math.round((cell.bbox.y / 100) * srcH))
+    const sw = Math.max(1, Math.min(srcW - sx, Math.round((cell.bbox.width / 100) * srcW)))
+    const sh = Math.max(1, Math.min(srcH - sy, Math.round((cell.bbox.height / 100) * srcH)))
+    const cropCanvas = document.createElement('canvas')
+    cropCanvas.width = sw
+    cropCanvas.height = sh
+    const cCtx = cropCanvas.getContext('2d')
+    if (!cCtx) return
+    cCtx.drawImage(baseImg, sx, sy, sw, sh, 0, 0, sw, sh)
+    photos[idx] = createCollageCellPhoto(
+      cropCanvas.toDataURL('image/jpeg', 0.92),
+      sw,
+      sh,
+      'cover',
+    )
+  })
+  return photos
+}
+
 let sharedRenderCanvas: HTMLCanvasElement | null = null
 
 function getSharedRenderCanvas(width: number, height: number): HTMLCanvasElement {
@@ -532,6 +578,15 @@ export async function renderCollageImage(
 
   ctx.fillStyle = collage.borderColor || '#ffffff'
   ctx.fillRect(0, 0, collage.width, collage.height)
+
+  if (staticTemplate?.backgroundImageSrc) {
+    try {
+      const bgImg = await getCachedCollageImg(staticTemplate.backgroundImageSrc)
+      ctx.drawImage(bgImg, 0, 0, collage.width, collage.height)
+    } catch {
+      // Fall back to solid background color if PNG fails to load
+    }
+  }
 
   if (staticTemplate?.decorationsBefore) {
     drawDecorations(ctx, staticTemplate.decorationsBefore, collage.width, collage.height)

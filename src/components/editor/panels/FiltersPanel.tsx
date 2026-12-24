@@ -374,13 +374,15 @@ export function FiltersPanel({
           <button
             type="button"
             onClick={handleResetActiveFilter}
-            className={`flex w-16 shrink-0 cursor-pointer flex-col overflow-hidden rounded-lg border transition ${
-              activeFilter.preset === 'none'
-                ? 'border-teal-500 ring-2 ring-teal-500/30'
-                : 'border-slate-200 dark:border-slate-700'
-            }`}
+            className="flex w-16 shrink-0 cursor-pointer flex-col items-center gap-1 text-center"
           >
-            <div className="aspect-square w-full overflow-hidden bg-slate-100 dark:bg-slate-800">
+            <div
+              className={`aspect-square w-full overflow-hidden rounded-lg bg-slate-100 transition dark:bg-slate-800 ${
+                activeFilter.preset === 'none'
+                  ? 'ring-2 ring-teal-500 ring-offset-1 dark:ring-offset-[#14171f]'
+                  : 'border border-slate-200 dark:border-slate-700'
+              }`}
+            >
               {thumbnails.none ? (
                 <img src={thumbnails.none} alt="Original" className="h-full w-full object-cover" />
               ) : (
@@ -388,10 +390,10 @@ export function FiltersPanel({
               )}
             </div>
             <span
-              className={`truncate px-1 py-1 text-center text-[10px] font-semibold ${
+              className={`w-full truncate text-[10px] ${
                 activeFilter.preset === 'none'
-                  ? 'bg-teal-600 text-white'
-                  : 'bg-white text-slate-700 dark:bg-slate-800 dark:text-slate-300'
+                  ? 'font-semibold text-teal-600 dark:text-teal-400'
+                  : 'font-medium text-slate-600 dark:text-slate-300'
               }`}
             >
               Original
@@ -424,13 +426,15 @@ export function FiltersPanel({
                       setMobileCategory(category.id)
                       handleSelectPreset(preset.id)
                     }}
-                    className={`flex w-16 shrink-0 cursor-pointer flex-col overflow-hidden rounded-lg border transition ${
-                      isSelected
-                        ? 'border-teal-500 ring-2 ring-teal-500/30'
-                        : 'border-slate-200 dark:border-slate-700'
-                    }`}
+                    className="flex w-16 shrink-0 cursor-pointer flex-col items-center gap-1 text-center"
                   >
-                    <div className="aspect-square w-full overflow-hidden bg-slate-100 dark:bg-slate-800">
+                    <div
+                      className={`aspect-square w-full overflow-hidden rounded-lg bg-slate-100 transition dark:bg-slate-800 ${
+                        isSelected
+                          ? 'ring-2 ring-teal-500 ring-offset-1 dark:ring-offset-[#14171f]'
+                          : 'border border-slate-200 dark:border-slate-700'
+                      }`}
+                    >
                       {thumbSrc ? (
                         <img src={thumbSrc} alt={preset.label} className="h-full w-full object-cover" />
                       ) : (
@@ -438,10 +442,10 @@ export function FiltersPanel({
                       )}
                     </div>
                     <span
-                      className={`truncate px-1 py-1 text-center text-[10px] font-semibold ${
+                      className={`w-full truncate text-[10px] ${
                         isSelected
-                          ? 'bg-teal-600 text-white'
-                          : 'bg-white text-slate-700 dark:bg-slate-800 dark:text-slate-300'
+                          ? 'font-semibold text-teal-600 dark:text-teal-400'
+                          : 'font-medium text-slate-600 dark:text-slate-300'
                       }`}
                     >
                       {preset.label}
@@ -556,102 +560,114 @@ export function FiltersPanel({
               </button>
 
               {isOpen && (
-                <div className="flex flex-col gap-3 border-t border-slate-100 p-2.5 dark:border-slate-800">
-                  <div className="grid grid-cols-3 gap-1.5">
-                    {category.presets.map((preset) => {
-                      const isSelected = activeFilter.preset === preset.id
-                      const thumbSrc = thumbnails[preset.id]
-                      return (
-                        <button
-                          key={preset.id}
-                          type="button"
-                          onClick={() => handleSelectPreset(preset.id)}
-                          className={`group flex cursor-pointer flex-col overflow-hidden rounded-lg border text-left transition ${
-                            isSelected
-                              ? 'border-teal-500 ring-2 ring-teal-500/30'
-                              : 'border-slate-200 hover:border-slate-300 dark:border-slate-800 dark:hover:border-slate-600'
-                          }`}
-                        >
-                          <div className="aspect-square w-full overflow-hidden bg-slate-100 dark:bg-slate-800">
-                            {thumbSrc ? (
-                              <img
-                                src={thumbSrc}
-                                alt={preset.label}
-                                className="h-full w-full object-cover transition duration-200 group-hover:scale-105"
-                              />
-                            ) : previewSourceSrc ? (
-                              <div className="h-full w-full animate-pulse bg-slate-200 dark:bg-slate-700" />
-                            ) : (
-                              <div className="flex h-full w-full items-center justify-center bg-slate-100 text-slate-400 dark:bg-slate-800 dark:text-slate-500">
-                                <FlaskConical className="h-4 w-4" />
-                              </div>
-                            )}
-                          </div>
-                          <span
-                            className={`truncate px-1 py-1 text-center text-[10.5px] font-medium ${
-                              isSelected
-                                ? 'bg-teal-600 text-white'
-                                : 'bg-white text-slate-700 dark:bg-[#171a23] dark:text-slate-300'
-                            }`}
-                          >
-                            {preset.label}
-                          </span>
-                        </button>
-                      )
-                    })}
-                  </div>
+                <div className="flex flex-col gap-2.5 border-t border-slate-100 p-2.5 dark:border-slate-800">
+                  {Array.from(
+                    { length: Math.ceil(category.presets.length / 3) },
+                    (_, rowIdx) => category.presets.slice(rowIdx * 3, rowIdx * 3 + 3),
+                  ).map((row, rowIdx) => {
+                    const rowHasSelected = row.some((p) => p.id === activeFilter.preset)
+                    return (
+                      <div key={rowIdx} className="flex flex-col gap-2.5">
+                        <div className="grid grid-cols-3 gap-2">
+                          {row.map((preset) => {
+                            const isSelected = activeFilter.preset === preset.id
+                            const thumbSrc = thumbnails[preset.id]
+                            return (
+                              <button
+                                key={preset.id}
+                                type="button"
+                                onClick={() => handleSelectPreset(preset.id)}
+                                className="group flex cursor-pointer flex-col items-center gap-1 text-center"
+                              >
+                                <div
+                                  className={`aspect-square w-full overflow-hidden rounded-md bg-slate-100 transition dark:bg-slate-800 ${
+                                    isSelected
+                                      ? 'ring-2 ring-teal-500 ring-offset-1 dark:ring-offset-[#1f222d]'
+                                      : 'border border-slate-200/80 group-hover:border-slate-300 dark:border-slate-700 dark:group-hover:border-slate-600'
+                                  }`}
+                                >
+                                  {thumbSrc ? (
+                                    <img
+                                      src={thumbSrc}
+                                      alt={preset.label}
+                                      className="h-full w-full object-cover transition duration-200 group-hover:scale-105"
+                                    />
+                                  ) : previewSourceSrc ? (
+                                    <div className="h-full w-full animate-pulse bg-slate-200 dark:bg-slate-700" />
+                                  ) : (
+                                    <div className="flex h-full w-full items-center justify-center bg-slate-100 text-slate-400 dark:bg-slate-800 dark:text-slate-500">
+                                      <FlaskConical className="h-4 w-4" />
+                                    </div>
+                                  )}
+                                </div>
+                                <span
+                                  className={`w-full truncate text-[11px] ${
+                                    isSelected
+                                      ? 'font-semibold text-teal-600 dark:text-teal-400'
+                                      : 'font-medium text-slate-700 dark:text-slate-300'
+                                  }`}
+                                >
+                                  {preset.label}
+                                </span>
+                              </button>
+                            )
+                          })}
+                        </div>
 
-                  {hasSelectedInCategory && (
-                    <div className="flex flex-col gap-2.5 border-t border-slate-100 pt-2.5 dark:border-slate-800">
-                      <RangeSlider
-                        id="filter-intensity"
-                        label="Intensity"
-                        min={0}
-                        max={100}
-                        value={activeFilter.intensity}
-                        defaultValue={100}
-                        unit="%"
-                        onInteractionEnd={() => {
-                          if (isEditingCell && pendingCollageRef.current) {
-                            const latest = pendingCollageRef.current
-                            pendingCollageRef.current = null
-                            commitCellCollage(latest, true, false)
-                          }
-                        }}
-                        onChange={(val) => {
-                          if (isEditingCell) {
-                            updateCellFilter({ intensity: val }, false, true)
-                          } else {
-                            setFilter({ intensity: val })
-                          }
-                        }}
-                        onReset={() => {
-                          if (isEditingCell) {
-                            updateCellFilter({ intensity: 100 }, true, false)
-                          } else {
-                            setFilter({ intensity: 100 })
-                          }
-                        }}
-                      />
-                      <div className="grid grid-cols-2 gap-2">
-                        <button
-                          type="button"
-                          disabled={applying}
-                          onClick={handleApply}
-                          className="cursor-pointer rounded-lg bg-teal-600 px-3 py-1.5 text-xs font-semibold text-white shadow-xs transition hover:bg-teal-700 disabled:opacity-60"
-                        >
-                          {applying ? 'Applying...' : 'Apply'}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={handleResetActiveFilter}
-                          className="cursor-pointer rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
-                        >
-                          Cancel
-                        </button>
+                        {rowHasSelected && (
+                          <div className="flex flex-col gap-2.5 py-1.5">
+                            <RangeSlider
+                              id="filter-intensity"
+                              label="Intensity"
+                              min={0}
+                              max={100}
+                              value={activeFilter.intensity}
+                              defaultValue={100}
+                              unit="%"
+                              onInteractionEnd={() => {
+                                if (isEditingCell && pendingCollageRef.current) {
+                                  const latest = pendingCollageRef.current
+                                  pendingCollageRef.current = null
+                                  commitCellCollage(latest, true, false)
+                                }
+                              }}
+                              onChange={(val) => {
+                                if (isEditingCell) {
+                                  updateCellFilter({ intensity: val }, false, true)
+                                } else {
+                                  setFilter({ intensity: val })
+                                }
+                              }}
+                              onReset={() => {
+                                if (isEditingCell) {
+                                  updateCellFilter({ intensity: 100 }, true, false)
+                                } else {
+                                  setFilter({ intensity: 100 })
+                                }
+                              }}
+                            />
+                            <div className="grid grid-cols-2 gap-2">
+                              <button
+                                type="button"
+                                disabled={applying}
+                                onClick={handleApply}
+                                className="h-8 cursor-pointer rounded-md bg-teal-600 px-3 text-xs font-semibold text-white shadow-xs transition hover:bg-teal-700 disabled:opacity-60"
+                              >
+                                {applying ? 'Applying...' : 'Apply'}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={handleResetActiveFilter}
+                                className="h-8 cursor-pointer rounded-md border border-slate-200 bg-slate-50 px-3 text-xs font-semibold text-slate-700 transition hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+                              >
+                                Cancel
+                              </button>
+                            </div>
+                          </div>
+                        )}
                       </div>
-                    </div>
-                  )}
+                    )
+                  })}
                 </div>
               )}
             </div>

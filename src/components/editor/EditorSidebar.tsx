@@ -122,7 +122,8 @@ export function EditorSidebar({
       (activeTab === 'collage' ||
         activeTab === 'templates' ||
         activeTab === 'adjust' ||
-        activeTab === 'filters'),
+        activeTab === 'filters' ||
+        Boolean(collage.activeStaticTemplateId)),
   )
 
   useEffect(() => {
@@ -181,7 +182,7 @@ export function EditorSidebar({
                   if (collapsed) setCollapsed(false)
                 }
               }}
-              className={`group flex w-1/5 min-w-[20%] shrink-0 snap-start cursor-pointer flex-col items-center justify-center gap-0.5 rounded-xl px-1 py-1 transition md:w-auto md:min-w-0 md:snap-align-none md:gap-1 md:px-0 md:py-2 ${
+              className={`group touch-manipulation flex w-1/5 min-w-[20%] shrink-0 snap-start cursor-pointer flex-col items-center justify-center gap-0.5 rounded-xl px-1 py-1 transition md:w-auto md:min-w-0 md:snap-align-none md:gap-1 md:px-0 md:py-2 ${
                 isTabActive
                   ? 'text-teal-600 dark:text-teal-400'
                   : 'text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100'
@@ -339,7 +340,7 @@ export function EditorSidebar({
         </div>
       )}
 
-      {/* Active Tool Panel Drawer: bottom sheet on mobile when image is loaded, fixed side panel on md+ */}
+      {/* Active Tool Panel Drawer: bottom sheet on mobile, fixed side panel on md+ */}
       {!collapsed && (
         <div
           className={`${
@@ -348,7 +349,39 @@ export function EditorSidebar({
         >
           {/* Mobile Bottom-Sheet Header */}
           {(image || activeTab === 'collage' || activeTab === 'templates') &&
-            (activeTab === 'collage' || activeTab === 'templates' ? (
+            (activeTab === 'templates' && mobileTemplatesTab === 'browse' ? (
+              <div className="relative flex shrink-0 items-center justify-between border-b border-slate-100 px-3 pt-3 pb-2 dark:border-slate-800/90 md:hidden">
+                <span
+                  aria-hidden="true"
+                  className="pointer-events-none absolute top-1.5 left-1/2 h-1 w-9 -translate-x-1/2 rounded-full bg-slate-300 dark:bg-slate-600"
+                />
+                <button
+                  type="button"
+                  onClick={() => setCollapsed(true)}
+                  title="Close templates drawer"
+                  aria-label="Close templates drawer"
+                  className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg text-slate-700 transition hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+                <span className="text-xs font-semibold text-slate-900 dark:text-white">
+                  Templates
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setMobileExpanded((v) => !v)}
+                  title={mobileExpanded ? 'Compact drawer' : 'Expand drawer'}
+                  aria-label={mobileExpanded ? 'Compact drawer' : 'Expand drawer'}
+                  className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg text-slate-500 transition hover:bg-slate-100 hover:text-slate-800 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-200"
+                >
+                  {mobileExpanded ? (
+                    <ChevronDown className="h-4 w-4" />
+                  ) : (
+                    <ChevronUp className="h-4 w-4" />
+                  )}
+                </button>
+              </div>
+            ) : activeTab === 'collage' || activeTab === 'templates' ? (
               <div className="relative flex shrink-0 items-center justify-between border-b border-slate-100 px-3 pt-3.5 pb-2 dark:border-slate-800/90 md:hidden">
                 <span
                   aria-hidden="true"
@@ -498,15 +531,19 @@ export function EditorSidebar({
               }
             }}
             className={`editor-scrollbar overflow-y-auto md:h-auto md:max-h-none md:flex-1 md:p-4 ${
-              activeTab === 'adjust' || activeTab === 'filters' || activeTab === 'crop'
-                ? 'h-auto max-h-[36dvh] px-3 pt-1 pb-2.5'
-                : activeTab === 'collage' || activeTab === 'templates'
-                  ? mobileExpanded
-                    ? 'h-[60dvh] max-h-[500px] p-3 sm:p-4'
-                    : 'h-[36dvh] min-h-[220px] max-h-[300px] p-3 sm:p-4'
-                  : mobileExpanded
-                    ? 'h-[48dvh] max-h-[430px] p-3 sm:p-4'
-                    : 'h-[31dvh] min-h-[210px] max-h-[270px] p-3 sm:p-4'
+              activeTab === 'templates' && mobileTemplatesTab === 'browse'
+                ? mobileExpanded
+                  ? 'h-[68dvh] max-h-[540px] p-3 sm:p-4'
+                  : 'h-[42dvh] min-h-[260px] max-h-[340px] p-3 sm:p-4'
+                : activeTab === 'adjust' || activeTab === 'filters' || activeTab === 'crop'
+                  ? 'h-auto max-h-[38dvh] px-3 pt-1 pb-2.5'
+                  : activeTab === 'collage' || activeTab === 'templates'
+                    ? mobileExpanded
+                      ? 'h-[64dvh] max-h-[540px] p-3 sm:p-4'
+                      : 'h-[40dvh] min-h-[250px] max-h-[340px] p-3 sm:p-4'
+                    : mobileExpanded
+                      ? 'h-[50dvh] max-h-[450px] p-3 sm:p-4'
+                      : 'h-[33dvh] min-h-[220px] max-h-[290px] p-3 sm:p-4'
             } ${!image && activeTab !== 'collage' && activeTab !== 'templates' ? 'cursor-pointer' : ''}`}
           >
             <div
@@ -532,7 +569,7 @@ export function EditorSidebar({
               ) : activeTab === 'templates' ? (
                 <TemplatesPanel
                   mobileSection={mobileTemplatesTab}
-                  onTemplateAppliedMobile={() => setMobileTemplatesTab('edit')}
+                  onTemplateAppliedMobile={() => setCollapsed(true)}
                 />
               ) : (
                 <ShapesPanel />
