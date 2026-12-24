@@ -773,40 +773,43 @@ export function TemplatesPanel({
           mobileSection === 'browse' ? 'flex' : 'hidden md:flex'
         } flex-col gap-3`}
       >
-        <button
-          type="button"
-          onClick={() => ownTemplateInputRef.current?.click()}
-          className="flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-lg bg-teal-600 px-2.5 py-2 text-[11px] font-semibold text-white shadow-xs transition hover:bg-teal-700"
-        >
-          <Upload className="h-3.5 w-3.5 shrink-0" />
-          <span className="truncate">Upload Template</span>
-        </button>
+        <div className="flex items-center gap-2 md:flex-col md:items-stretch md:gap-2.5">
+          <button
+            type="button"
+            onClick={() => ownTemplateInputRef.current?.click()}
+            className="flex h-8 shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-lg bg-teal-600 px-3 text-[11px] font-semibold text-white shadow-xs transition hover:bg-teal-700 md:h-auto md:w-full md:px-2.5 md:py-2"
+          >
+            <Upload className="h-3.5 w-3.5 shrink-0" />
+            <span className="truncate">Upload</span>
+            <span className="hidden truncate md:inline">Template</span>
+          </button>
 
-        {/* Search Templates */}
-        <div className="relative">
-          <Search className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
-          <input
-            type="text"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Search Templates"
-            aria-label="Search Templates"
-            className="h-8 w-full rounded-lg border border-slate-200 bg-slate-50 pr-7 pl-8 text-xs text-slate-800 placeholder:text-slate-400 focus:border-teal-500 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-800/80 dark:text-slate-100 dark:placeholder:text-slate-500 dark:focus:bg-slate-800"
-          />
-          {searchQuery && (
-            <button
-              type="button"
-              onClick={() => setSearchQuery('')}
-              aria-label="Clear search"
-              className="absolute top-1/2 right-2 flex h-4 w-4 -translate-y-1/2 cursor-pointer items-center justify-center rounded-full text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
-            >
-              <X className="h-3 w-3" />
-            </button>
-          )}
+          {/* Search Templates */}
+          <div className="relative min-w-0 flex-1">
+            <Search className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Search Templates"
+              aria-label="Search Templates"
+              className="h-8 w-full rounded-lg border border-slate-200 bg-slate-50 pr-7 pl-8 text-xs text-slate-800 placeholder:text-slate-400 focus:border-teal-500 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-800/80 dark:text-slate-100 dark:placeholder:text-slate-500 dark:focus:bg-slate-800"
+            />
+            {searchQuery && (
+              <button
+                type="button"
+                onClick={() => setSearchQuery('')}
+                aria-label="Clear search"
+                className="absolute top-1/2 right-2 flex h-4 w-4 -translate-y-1/2 cursor-pointer items-center justify-center rounded-full text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
+              >
+                <X className="h-3 w-3" />
+              </button>
+            )}
+          </div>
         </div>
 
         {/* Category Filter Pills */}
-        <div className="editor-scrollbar flex items-center gap-1 overflow-x-auto pb-1">
+        <div className="no-scrollbar flex items-center gap-1.5 overflow-x-auto pb-0.5">
           {CATEGORY_TABS.map((tab) => (
             <button
               key={tab.id}
@@ -1447,16 +1450,16 @@ export function TemplatesPanel({
         </div>
 
         {image ? (
-          <div className="grid grid-cols-4 gap-1 sm:grid-cols-3">
+          <div className="grid grid-cols-3 gap-1.5">
             {QUICK_TOOL_LINKS.map(({ id, label, Icon }) => (
               <button
                 key={id}
                 type="button"
                 onClick={() => setActiveTab(id)}
-                className="flex cursor-pointer items-center justify-center gap-1 rounded-md border border-slate-200 bg-white px-1.5 py-1.5 text-[10px] font-semibold text-slate-700 transition hover:border-teal-400 hover:text-teal-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:border-teal-500 dark:hover:text-teal-300"
+                className="flex touch-manipulation cursor-pointer items-center justify-center gap-1 rounded-md border border-slate-200 bg-white px-2 py-2 text-[11px] font-semibold text-slate-700 transition hover:border-teal-400 hover:text-teal-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:border-teal-500 dark:hover:text-teal-300"
               >
-                <Icon className="h-3 w-3 shrink-0" />
-                <span>{label}</span>
+                <Icon className="h-3.5 w-3.5 shrink-0" />
+                <span className="truncate">{label}</span>
               </button>
             ))}
           </div>

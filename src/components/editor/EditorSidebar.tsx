@@ -122,7 +122,8 @@ export function EditorSidebar({
       (activeTab === 'collage' ||
         activeTab === 'templates' ||
         activeTab === 'adjust' ||
-        activeTab === 'filters'),
+        activeTab === 'filters' ||
+        Boolean(collage.activeStaticTemplateId)),
   )
 
   useEffect(() => {
@@ -181,7 +182,7 @@ export function EditorSidebar({
                   if (collapsed) setCollapsed(false)
                 }
               }}
-              className={`group flex w-1/5 min-w-[20%] shrink-0 snap-start cursor-pointer flex-col items-center justify-center gap-0.5 rounded-xl px-1 py-1 transition md:w-auto md:min-w-0 md:snap-align-none md:gap-1 md:px-0 md:py-2 ${
+              className={`group touch-manipulation flex w-1/5 min-w-[20%] shrink-0 snap-start cursor-pointer flex-col items-center justify-center gap-0.5 rounded-xl px-1 py-1 transition md:w-auto md:min-w-0 md:snap-align-none md:gap-1 md:px-0 md:py-2 ${
                 isTabActive
                   ? 'text-teal-600 dark:text-teal-400'
                   : 'text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100'
@@ -499,14 +500,14 @@ export function EditorSidebar({
             }}
             className={`editor-scrollbar overflow-y-auto md:h-auto md:max-h-none md:flex-1 md:p-4 ${
               activeTab === 'adjust' || activeTab === 'filters' || activeTab === 'crop'
-                ? 'h-auto max-h-[36dvh] px-3 pt-1 pb-2.5'
+                ? 'h-auto max-h-[38dvh] px-3 pt-1 pb-2.5'
                 : activeTab === 'collage' || activeTab === 'templates'
                   ? mobileExpanded
-                    ? 'h-[60dvh] max-h-[500px] p-3 sm:p-4'
-                    : 'h-[36dvh] min-h-[220px] max-h-[300px] p-3 sm:p-4'
+                    ? 'h-[64dvh] max-h-[540px] p-3 sm:p-4'
+                    : 'h-[40dvh] min-h-[250px] max-h-[340px] p-3 sm:p-4'
                   : mobileExpanded
-                    ? 'h-[48dvh] max-h-[430px] p-3 sm:p-4'
-                    : 'h-[31dvh] min-h-[210px] max-h-[270px] p-3 sm:p-4'
+                    ? 'h-[50dvh] max-h-[450px] p-3 sm:p-4'
+                    : 'h-[33dvh] min-h-[220px] max-h-[290px] p-3 sm:p-4'
             } ${!image && activeTab !== 'collage' && activeTab !== 'templates' ? 'cursor-pointer' : ''}`}
           >
             <div
