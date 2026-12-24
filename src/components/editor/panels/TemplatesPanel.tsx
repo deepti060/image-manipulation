@@ -36,7 +36,6 @@ import {
   materializeTemplateTexts,
   STATIC_COLLAGE_TEMPLATES,
   type StaticCollageTemplate,
-  type StaticTemplateCategory,
 } from '@/lib/collageTemplates'
 import {
   createBlankCanvasImage,
@@ -48,6 +47,7 @@ import {
 import {
   COLLAGE_CELL_DRAG_MIME,
   createCollageCellPhoto,
+  extractTemplateDefaultPhotos,
   renderCollageImage,
   setAllPhotosFitMode,
   swapCollagePhotos,
@@ -74,14 +74,6 @@ type TemplatesPanelProps = {
 
 const EMPTY_OVERLAYS: OverlayImageObject[] = []
 
-const CATEGORY_TABS: Array<{ id: StaticTemplateCategory; label: string }> = [
-  { id: 'all', label: 'All' },
-  { id: 'editorial', label: 'Editorial' },
-  { id: 'travel', label: 'Travel' },
-  { id: 'love', label: 'Love' },
-  { id: 'retro', label: 'Retro' },
-]
-
 const TEMPLATE_BG_SWATCHES = [
   '#fdf2f5',
   '#ffffff',
@@ -103,6 +95,21 @@ const QUICK_TOOL_LINKS: Array<{ id: EditorTab; label: string; Icon: typeof Crop 
 ]
 
 function TemplateMiniPreview({ tpl }: { tpl: StaticCollageTemplate }) {
+  if (tpl.backgroundImageSrc) {
+    return (
+      <div
+        className="relative h-full w-full overflow-hidden rounded-md"
+        style={{ backgroundColor: tpl.backgroundColor }}
+      >
+        <img
+          src={tpl.backgroundImageSrc}
+          alt={tpl.label}
+          loading="lazy"
+          className="h-full w-full object-cover"
+        />
+      </div>
+    )
+  }
   const mainTitle = tpl.texts[0]
   return (
     <div
@@ -272,7 +279,6 @@ export function TemplatesPanel({
   const deleteSelected = useEditorStore((s) => s.deleteSelected)
 
   const [searchQuery, setSearchQuery] = useState('')
-  const [category, setCategory] = useState<StaticTemplateCategory>('all')
   const [loadingId, setLoadingId] = useState<string | null>(null)
   const [panelError, setPanelError] = useState<string | null>(null)
   const [swapSourceCell, setSwapSourceCell] = useState<number | null>(null)
@@ -294,7 +300,6 @@ export function TemplatesPanel({
   const filteredTemplates = useMemo(() => {
     const q = searchQuery.trim().toLowerCase()
     return STATIC_COLLAGE_TEMPLATES.filter((tpl) => {
-      if (category !== 'all' && tpl.category !== category) return false
       if (!q) return true
       return (
         tpl.label.toLowerCase().includes(q) ||
@@ -302,7 +307,7 @@ export function TemplatesPanel({
         tpl.category.toLowerCase().includes(q)
       )
     })
-  }, [category, searchQuery])
+  }, [searchQuery])
 
   const activeStaticTpl = collage?.activeStaticTemplateId
     ? (STATIC_COLLAGE_TEMPLATES.find((t) => t.id === collage.activeStaticTemplateId) ?? null)
@@ -317,18 +322,7 @@ export function TemplatesPanel({
     setTemplateLoading(true)
     setTemplatePhotoEditMode(false)
     try {
-      const photos: Record<number, CollageCellPhoto> = {}
-      await Promise.all(
-        tpl.cells.map(async (_, idx) => {
-          const src = tpl.defaultPhotoSrcs[idx % tpl.defaultPhotoSrcs.length]
-          try {
-            const img = await loadHtmlImage(src)
-            photos[idx] = createCollageCellPhoto(src, img.naturalWidth, img.naturalHeight, 'cover')
-          } catch {
-            // Skip if sample image fails
-          }
-        }),
-      )
+      const photos = await extractTemplateDefaultPhotos(tpl)
 
       const nextCollage: CollageState = {
         templateId: tpl.id,
@@ -773,15 +767,14 @@ export function TemplatesPanel({
           mobileSection === 'browse' ? 'flex' : 'hidden md:flex'
         } flex-col gap-3`}
       >
-        <div className="flex items-center gap-2 md:flex-col md:items-stretch md:gap-2.5">
+        <div className="hidden md:flex md:flex-col md:items-stretch md:gap-2.5">
           <button
             type="button"
             onClick={() => ownTemplateInputRef.current?.click()}
-            className="flex h-8 shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-lg bg-teal-600 px-3 text-[11px] font-semibold text-white shadow-xs transition hover:bg-teal-700 md:h-auto md:w-full md:px-2.5 md:py-2"
+            className="flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-lg bg-teal-600 px-2.5 py-2 text-[11px] font-semibold text-white shadow-xs transition hover:bg-teal-700"
           >
             <Upload className="h-3.5 w-3.5 shrink-0" />
-            <span className="truncate">Upload</span>
-            <span className="hidden truncate md:inline">Template</span>
+            <span className="truncate">Upload Template</span>
           </button>
 
           {/* Search Templates */}
@@ -808,27 +801,9 @@ export function TemplatesPanel({
           </div>
         </div>
 
-        {/* Category Filter Pills */}
-        <div className="no-scrollbar flex items-center gap-1.5 overflow-x-auto pb-0.5">
-          {CATEGORY_TABS.map((tab) => (
-            <button
-              key={tab.id}
-              type="button"
-              onClick={() => setCategory(tab.id)}
-              className={`h-6 shrink-0 cursor-pointer rounded-full px-2.5 text-[11px] font-semibold transition ${
-                category === tab.id
-                  ? 'bg-teal-600 text-white shadow-xs'
-                  : 'bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700'
-              }`}
-            >
-              {tab.label}
-            </button>
-          ))}
-        </div>
-
-        <div className="flex items-center justify-between">
+        <div className="hidden items-center justify-between md:flex">
           <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-            Curated Templates ({filteredTemplates.length})
+            Templates ({filteredTemplates.length})
           </span>
           <button
             type="button"
@@ -845,7 +820,7 @@ export function TemplatesPanel({
             No matching templates found.
           </div>
         ) : (
-          <div className="grid grid-cols-2 gap-2.5">
+          <div className="columns-2 gap-2.5 space-y-2.5">
             {filteredTemplates.map((tpl) => {
               const isActive = collage?.activeStaticTemplateId === tpl.id
               const isLoading = loadingId === tpl.id
@@ -854,31 +829,25 @@ export function TemplatesPanel({
                   key={tpl.id}
                   type="button"
                   disabled={Boolean(loadingId)}
+                  aria-label={tpl.label}
+                  title={tpl.label}
                   onClick={() => void handleApplyTemplate(tpl)}
-                  className={`group flex cursor-pointer flex-col overflow-hidden rounded-xl border text-left transition ${
+                  className={`group relative block w-full break-inside-avoid cursor-pointer overflow-hidden rounded-lg border transition ${
                     isActive
                       ? 'border-teal-500 ring-2 ring-teal-500/40'
-                      : 'border-slate-200 bg-white hover:border-teal-400 hover:shadow-sm dark:border-slate-700 dark:bg-slate-800/80'
+                      : 'border-slate-200 bg-white hover:border-teal-400 hover:shadow-md dark:border-slate-700 dark:bg-slate-800/80'
                   }`}
                 >
-                  <div className="relative aspect-[4/3] w-full overflow-hidden p-1.5">
+                  <div
+                    className="relative w-full overflow-hidden"
+                    style={{ aspectRatio: String(tpl.aspectRatio) }}
+                  >
                     <TemplateMiniPreview tpl={tpl} />
                     {isLoading && (
                       <span className="absolute inset-0 flex items-center justify-center bg-slate-950/45 text-white">
                         <span className="h-4 w-4 animate-spin rounded-full border-2 border-white border-t-transparent" />
                       </span>
                     )}
-                    <span className="pointer-events-none absolute top-2.5 right-2.5 rounded bg-slate-900/75 px-1.5 py-0.5 text-[9px] font-bold text-white">
-                      {tpl.aspectLabel}
-                    </span>
-                  </div>
-                  <div className="border-t border-slate-100 px-2 py-1.5 dark:border-slate-700/70">
-                    <p className="truncate text-[11px] font-semibold text-slate-800 dark:text-slate-100">
-                      {tpl.label}
-                    </p>
-                    <p className="truncate text-[10px] text-slate-400">
-                      {tpl.cells.length} photos • editable text
-                    </p>
                   </div>
                 </button>
               )
@@ -942,49 +911,55 @@ export function TemplatesPanel({
               </div>
             </div>
 
-            <div className="flex flex-col gap-1.5 rounded-lg border border-teal-200/70 bg-white/80 p-2 dark:border-teal-500/20 dark:bg-slate-900/50">
-              <div className="flex items-center justify-between">
-                <span className="text-[10px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
-                  Background Color
-                </span>
-                {collage.borderColor.toLowerCase() !== activeStaticTpl.backgroundColor.toLowerCase() && (
-                  <button
-                    type="button"
-                    onClick={() => updateTemplateBgColor(activeStaticTpl.backgroundColor, true, false)}
-                    className="cursor-pointer text-[10px] font-semibold text-teal-600 hover:underline dark:text-teal-400"
-                  >
-                    Reset
-                  </button>
-                )}
-              </div>
-              <div className="flex items-center justify-between gap-1">
-                <div className="flex flex-wrap items-center gap-1">
-                  {Array.from(new Set([activeStaticTpl.backgroundColor, ...TEMPLATE_BG_SWATCHES])).slice(0, 7).map((hex) => (
+            {activeStaticTpl.backgroundImageSrc ? (
+              <p className="rounded-lg border border-slate-200/80 bg-white/70 px-2 py-1.5 text-[10px] text-slate-500 dark:border-slate-700/70 dark:bg-slate-900/40 dark:text-slate-400">
+                PNG template: replace, swap, zoom, rotate & adjust any photo slot. Text and background are baked into the PNG.
+              </p>
+            ) : (
+              <div className="flex flex-col gap-1.5 rounded-lg border border-teal-200/70 bg-white/80 p-2 dark:border-teal-500/20 dark:bg-slate-900/50">
+                <div className="flex items-center justify-between">
+                  <span className="text-[10px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                    Background Color
+                  </span>
+                  {collage.borderColor.toLowerCase() !== activeStaticTpl.backgroundColor.toLowerCase() && (
                     <button
-                      key={hex}
                       type="button"
-                      title={hex}
-                      aria-label={`Set template background color ${hex}`}
-                      onClick={() => updateTemplateBgColor(hex, true, false)}
-                      className={`h-5 w-5 cursor-pointer rounded-full border border-slate-300 transition hover:scale-110 dark:border-slate-600 ${
-                        collage.borderColor.toLowerCase() === hex.toLowerCase()
-                          ? 'ring-2 ring-teal-500 ring-offset-1'
-                          : ''
-                      }`}
-                      style={{ backgroundColor: hex }}
-                    />
-                  ))}
+                      onClick={() => updateTemplateBgColor(activeStaticTpl.backgroundColor, true, false)}
+                      className="cursor-pointer text-[10px] font-semibold text-teal-600 hover:underline dark:text-teal-400"
+                    >
+                      Reset
+                    </button>
+                  )}
                 </div>
-                <input
-                  type="color"
-                  value={/^#[0-9a-f]{6}$/i.test(collage.borderColor) ? collage.borderColor : '#ffffff'}
-                  aria-label="Custom template background color"
-                  onChange={(e) => updateTemplateBgColor(e.target.value, false, true)}
-                  onBlur={(e) => updateTemplateBgColor(e.target.value, true, false)}
-                  className="h-6 w-7 shrink-0 cursor-pointer rounded border border-slate-300 bg-transparent p-0 dark:border-slate-600"
-                />
+                <div className="flex items-center justify-between gap-1">
+                  <div className="flex flex-wrap items-center gap-1">
+                    {Array.from(new Set([activeStaticTpl.backgroundColor, ...TEMPLATE_BG_SWATCHES])).slice(0, 7).map((hex) => (
+                      <button
+                        key={hex}
+                        type="button"
+                        title={hex}
+                        aria-label={`Set template background color ${hex}`}
+                        onClick={() => updateTemplateBgColor(hex, true, false)}
+                        className={`h-5 w-5 cursor-pointer rounded-full border border-slate-300 transition hover:scale-110 dark:border-slate-600 ${
+                          collage.borderColor.toLowerCase() === hex.toLowerCase()
+                            ? 'ring-2 ring-teal-500 ring-offset-1'
+                            : ''
+                        }`}
+                        style={{ backgroundColor: hex }}
+                      />
+                    ))}
+                  </div>
+                  <input
+                    type="color"
+                    value={/^#[0-9a-f]{6}$/i.test(collage.borderColor) ? collage.borderColor : '#ffffff'}
+                    aria-label="Custom template background color"
+                    onChange={(e) => updateTemplateBgColor(e.target.value, false, true)}
+                    onBlur={(e) => updateTemplateBgColor(e.target.value, true, false)}
+                    className="h-6 w-7 shrink-0 cursor-pointer rounded border border-slate-300 bg-transparent p-0 dark:border-slate-600"
+                  />
+                </div>
               </div>
-            </div>
+            )}
 
             {swapSourceCell !== null ? (
               <div className="flex items-center justify-between rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-[11px] font-medium text-amber-800 dark:border-amber-700/60 dark:bg-amber-950/40 dark:text-amber-300">

@@ -2048,6 +2048,10 @@ export function CanvasStage({
             if (hit !== null) {
               setSelectedId(null)
               setSelectedCollageCell(hit)
+              if (!collage?.photos[hit]) {
+                openTemplateCellReplacePicker(hit)
+                return
+              }
               const now = Date.now()
               const prev = templateLastTapRef.current
               if (prev && prev.cell === hit && now - prev.time < 320 && collage?.photos[hit]) {
@@ -2074,6 +2078,8 @@ export function CanvasStage({
             selectedCell={selectedCollageCell}
             dragTargetCell={dragTargetTemplateCell}
             dragLabel={dragTemplateLabel}
+            hideActions={Boolean(collageLivePreview || templateSwapGhostSrc)}
+            onReplaceCell={openTemplateCellReplacePicker}
           />
         )}
 

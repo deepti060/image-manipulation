@@ -1,6 +1,6 @@
 'use client'
 
-import { Plus } from 'lucide-react'
+import { Plus, Upload } from 'lucide-react'
 import {
   useCallback,
   useEffect,
@@ -909,6 +909,53 @@ export function CollageCanvasOverlay({
           )
         })}
       </div>
+
+      {/* Replace button on selected filled slot */}
+      {activeIndex !== null &&
+        !activeLive &&
+        !swapGhostSrc &&
+        swapSourceCell === null &&
+        highlightedDropCell === null &&
+        collage.photos[activeIndex] && (
+          <div
+            style={{
+              left: imageBox.left,
+              top: imageBox.top,
+              width: imageBox.width,
+              height: imageBox.height,
+            }}
+            className="pointer-events-none absolute z-25"
+          >
+            {orderedCells
+              .filter(({ index }) => index === activeIndex)
+              .map(({ index, geom }) => {
+                const cx = geom.overlayBBox.x + geom.overlayBBox.width / 2
+                const bottomY = geom.overlayBBox.y + geom.overlayBBox.height
+                return (
+                  <button
+                    key={`replace-${index}`}
+                    type="button"
+                    onPointerDown={(e) => e.stopPropagation()}
+                    onClick={(e) => {
+                      e.stopPropagation()
+                      uploadCellRef.current = index
+                      fileInputRef.current?.click()
+                    }}
+                    style={{
+                      left: `${cx}%`,
+                      top: `${Math.max(10, bottomY - 4)}%`,
+                    }}
+                    aria-label={`Replace photo in slot ${index + 1}`}
+                    title={`Click to replace photo ${index + 1}`}
+                    className="pointer-events-auto absolute flex -translate-x-1/2 -translate-y-full cursor-pointer items-center gap-1 whitespace-nowrap rounded-full bg-slate-900/80 px-2.5 py-1 text-[10px] font-semibold text-white shadow-md backdrop-blur-xs transition hover:scale-105 hover:bg-teal-600 md:px-3 md:py-1.5 md:text-[11px]"
+                  >
+                    <Upload className="h-3 w-3 shrink-0" />
+                    <span>Replace</span>
+                  </button>
+                )
+              })}
+          </div>
+        )}
 
       {/* Minimal floating pill only while swapping or exiting template adjust mode */}
       {(swapSourceCell !== null || (isTemplatePhotoEdit && onDoneTemplatePhotoEdit)) && (

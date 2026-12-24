@@ -24,10 +24,13 @@ import {
 } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { ensureFontLoaded } from '@/lib/fontLoader'
+import { findStaticCollageTemplate } from '@/lib/collageTemplates'
+import { renderCollageImage } from '@/lib/imageProcessing/collage'
 import { recolorSvgMarkup } from '@/lib/svgTextTemplateParser'
 import { FONT_FAMILIES } from '@/lib/textTemplates'
 import { useEditorStore } from '@/store/editorStore'
 import type {
+  CollageState,
   EditorSnapshot,
   GraphicColorSlot,
   TextAlign,
@@ -37,6 +40,16 @@ import type {
 } from '@/types/editor'
 import { ColorPickerGrid } from './ui/ColorPickerGrid'
 import { RangeSlider } from './ui/RangeSlider'
+
+const TEMPLATE_BG_SWATCHES = [
+  '#fdf2f5',
+  '#ffffff',
+  '#0f172a',
+  '#fef3c7',
+  '#ecfdf5',
+  '#eff6ff',
+  '#f3e8ff',
+]
 
 type PopoverKey =
   | 'font'
@@ -48,6 +61,7 @@ type PopoverKey =
   | 'shadow'
   | 'edit'
   | 'layers'
+  | 'bg'
   | null
 
 const SIZE_PRESETS = [14, 24, 36, 48, 72, 96, 124]
@@ -110,6 +124,7 @@ export function TextToolbar() {
   const selectedId = useEditorStore((s) => s.selectedId)
   const textDraft = useEditorStore((s) => s.textDraft)
 
+  const setCollage = useEditorStore((s) => s.setCollage)
   const setSelectedId = useEditorStore((s) => s.setSelectedId)
   const setTextDraft = useEditorStore((s) => s.setTextDraft)
   const updateText = useEditorStore((s) => s.updateText)
@@ -132,6 +147,53 @@ export function TextToolbar() {
   })
   const toolbarRef = useRef<HTMLDivElement | null>(null)
   const dragSnapshotRef = useRef<EditorSnapshot | null>(null)
+  const bgRenderSeqRef = useRef(0)
+  const bgRafRef = useRef<number | null>(null)
+  const pendingBgRef = useRef<CollageState | null>(null)
+
+  useEffect(() => {
+    return () => {
+      if (bgRafRef.current !== null) {
+        cancelAnimationFrame(bgRafRef.current)
+        bgRafRef.current = null
+      }
+    }
+  }, [])
+
+  const activeStaticTpl = collage?.activeStaticTemplateId
+    ? findStaticCollageTemplate(collage.activeStaticTemplateId)
+    : undefined
+  const canEditCollageBg = Boolean(collage && !activeStaticTpl?.backgroundImageSrc)
+
+  const handleTemplateBgChange = (hex: string, commit = false) => {
+    if (!collage) return
+    const nextCollage: CollageState = { ...collage, borderColor: hex }
+    if (!commit) {
+      pendingBgRef.current = nextCollage
+      if (bgRafRef.current !== null) return
+      bgRafRef.current = requestAnimationFrame(() => {
+        bgRafRef.current = null
+        const latest = pendingBgRef.current
+        if (!latest) return
+        const seq = ++bgRenderSeqRef.current
+        void renderCollageImage(latest, { preview: true }).then((rendered) => {
+          if (seq !== bgRenderSeqRef.current) return
+          setCollage(latest, rendered, false)
+        })
+      })
+      return
+    }
+    if (bgRafRef.current !== null) {
+      cancelAnimationFrame(bgRafRef.current)
+      bgRafRef.current = null
+    }
+    pendingBgRef.current = null
+    const seq = ++bgRenderSeqRef.current
+    void renderCollageImage(nextCollage).then((rendered) => {
+      if (seq !== bgRenderSeqRef.current) return
+      setCollage(nextCollage, rendered, true)
+    })
+  }
 
   const selectedGraphicSlot = graphicSlotState.forId === selectedId ? graphicSlotState.slot : 0
   const selectedColorTextId = colorTextState.forId === selectedId ? colorTextState.textId : 'all'
@@ -725,6 +787,23 @@ export function TextToolbar() {
           </button>
         )}
 
+        {/* Template / Collage Background Color */}
+        {canEditCollageBg && collage && (
+          <button
+            type="button"
+            onClick={() => togglePopover('bg')}
+            title="Change background color"
+            aria-label="Change background color"
+            className={`${btnBase} gap-1.5 px-2 ${activePopover === 'bg' ? btnActive : btnIdle}`}
+          >
+            <span
+              className="h-4 w-4 rounded-full border border-slate-300 shadow-2xs dark:border-slate-500"
+              style={{ backgroundColor: collage.borderColor || '#ffffff' }}
+            />
+            <span className="hidden text-[11px] font-semibold lg:inline">BG</span>
+          </button>
+        )}
+
         {/* Layers */}
         {totalLayers > 0 && (
           <button
@@ -1168,6 +1247,62 @@ export function TextToolbar() {
                     className="h-8 w-full rounded-lg border border-slate-200 bg-white px-2.5 text-xs text-slate-900 focus:border-teal-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
                   />
                 ))}
+              </div>
+            </div>
+          )}
+
+          {activePopover === 'bg' && canEditCollageBg && collage && (
+            <div className="flex flex-col gap-2.5">
+              <div className="flex items-center justify-between">
+                <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                  Background Color
+                </span>
+                {activeStaticTpl &&
+                  collage.borderColor.toLowerCase() !==
+                    activeStaticTpl.backgroundColor.toLowerCase() && (
+                    <button
+                      type="button"
+                      onClick={() => handleTemplateBgChange(activeStaticTpl.backgroundColor, true)}
+                      className="cursor-pointer text-[11px] font-semibold text-teal-600 hover:underline dark:text-teal-400"
+                    >
+                      Reset
+                    </button>
+                  )}
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {Array.from(
+                    new Set(
+                      activeStaticTpl
+                        ? [activeStaticTpl.backgroundColor, ...TEMPLATE_BG_SWATCHES]
+                        : TEMPLATE_BG_SWATCHES,
+                    ),
+                  )
+                    .slice(0, 7)
+                    .map((hex) => (
+                      <button
+                        key={hex}
+                        type="button"
+                        title={hex}
+                        aria-label={`Set background color ${hex}`}
+                        onClick={() => handleTemplateBgChange(hex, true)}
+                        className={`h-6 w-6 cursor-pointer rounded-full border border-slate-300 transition hover:scale-110 dark:border-slate-600 ${
+                          collage.borderColor.toLowerCase() === hex.toLowerCase()
+                            ? 'ring-2 ring-teal-500 ring-offset-1'
+                            : ''
+                        }`}
+                        style={{ backgroundColor: hex }}
+                      />
+                    ))}
+                </div>
+                <input
+                  type="color"
+                  value={/^#[0-9a-f]{6}$/i.test(collage.borderColor) ? collage.borderColor : '#ffffff'}
+                  aria-label="Custom background color"
+                  onChange={(e) => handleTemplateBgChange(e.target.value, false)}
+                  onBlur={(e) => handleTemplateBgChange(e.target.value, true)}
+                  className="h-7 w-8 shrink-0 cursor-pointer rounded border border-slate-300 bg-transparent p-0 dark:border-slate-600"
+                />
               </div>
             </div>
           )}

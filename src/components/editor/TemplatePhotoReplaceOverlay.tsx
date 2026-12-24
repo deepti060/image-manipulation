@@ -1,5 +1,6 @@
 'use client'
 
+import { Upload } from 'lucide-react'
 import { useMemo } from 'react'
 import {
   resolveCollageCellGeometry,
@@ -14,6 +15,8 @@ type TemplatePhotoReplaceOverlayProps = {
   selectedCell: number | null
   dragTargetCell?: number | null
   dragLabel?: string
+  hideActions?: boolean
+  onReplaceCell: (cellIndex: number) => void
 }
 
 export function TemplatePhotoReplaceOverlay({
@@ -23,6 +26,8 @@ export function TemplatePhotoReplaceOverlay({
   selectedCell,
   dragTargetCell = null,
   dragLabel = 'Drop photo to fit',
+  hideActions = false,
+  onReplaceCell,
 }: TemplatePhotoReplaceOverlayProps) {
   const resolved = useMemo(() => resolveTemplateDefinition(collage), [collage])
 
@@ -49,7 +54,7 @@ export function TemplatePhotoReplaceOverlay({
 
   return (
     <>
-      {/* Clean hover / selection / drag-drop outline only (no cluttered pills over photos) */}
+      {/* Clean hover / selection / empty / drag-drop outline */}
       <svg
         viewBox="0 0 100 100"
         preserveAspectRatio="none"
@@ -62,10 +67,11 @@ export function TemplatePhotoReplaceOverlay({
         className="pointer-events-none absolute z-10"
       >
         {orderedCells.map(({ index, geom }) => {
+          const hasPhoto = Boolean(collage.photos[index])
           const isDropTarget = dragTargetCell === index
           const isHovered = hoveredCell === index
           const isSelected = selectedCell === index
-          if (!isDropTarget && !isHovered && !isSelected) return null
+          if (!isDropTarget && !isHovered && !isSelected && hasPhoto) return null
           return (
             <path
               key={index}
@@ -77,14 +83,80 @@ export function TemplatePhotoReplaceOverlay({
                     ? 'rgba(13, 148, 136, 0.10)'
                     : 'transparent'
               }
-              stroke="#0d9488"
-              strokeDasharray={isDropTarget ? '6 4' : undefined}
+              stroke={
+                isDropTarget || isHovered || isSelected ? '#0d9488' : '#cbd5e1'
+              }
+              strokeDasharray={
+                isDropTarget
+                  ? '6 4'
+                  : !hasPhoto && !isSelected && !isHovered
+                    ? '5 4'
+                    : undefined
+              }
               strokeWidth={isDropTarget ? 3 : isHovered || isSelected ? 2 : 1.5}
               vectorEffect="non-scaling-stroke"
             />
           )
         })}
       </svg>
+
+      {/* Replace / Upload button on selected, hovered, or empty photo slots */}
+      {!hideActions && dragTargetCell === null && (
+        <div
+          style={{
+            left: imageBox.left,
+            top: imageBox.top,
+            width: imageBox.width,
+            height: imageBox.height,
+          }}
+          className="pointer-events-none absolute z-10"
+        >
+          {orderedCells.map(({ index, geom }) => {
+            const hasPhoto = Boolean(collage.photos[index])
+            const isHovered = hoveredCell === index
+            const isSelected = selectedCell === index
+            if (hasPhoto && !isSelected && !isHovered) return null
+
+            const cx = geom.overlayBBox.x + geom.overlayBBox.width / 2
+            const cy = geom.overlayBBox.y + geom.overlayBBox.height / 2
+            const bottomY = geom.overlayBBox.y + geom.overlayBBox.height
+
+            return (
+              <button
+                key={`tpl-action-${index}`}
+                type="button"
+                onPointerDown={(e) => e.stopPropagation()}
+                onClick={(e) => {
+                  e.stopPropagation()
+                  onReplaceCell(index)
+                }}
+                style={{
+                  left: `${cx}%`,
+                  top: hasPhoto ? `${Math.max(10, bottomY - 4)}%` : `${cy}%`,
+                }}
+                aria-label={
+                  hasPhoto
+                    ? `Replace photo in slot ${index + 1}`
+                    : `Upload photo to slot ${index + 1}`
+                }
+                title={
+                  hasPhoto
+                    ? `Click to replace photo ${index + 1}`
+                    : `Click to upload photo to slot ${index + 1}`
+                }
+                className={`pointer-events-auto absolute flex -translate-x-1/2 cursor-pointer items-center gap-1 whitespace-nowrap rounded-full px-2.5 py-1 text-[10px] font-semibold text-white shadow-md backdrop-blur-xs transition hover:scale-105 md:px-3 md:py-1.5 md:text-[11px] ${
+                  hasPhoto
+                    ? '-translate-y-full bg-slate-900/80 hover:bg-teal-600'
+                    : '-translate-y-1/2 bg-teal-600 hover:bg-teal-700'
+                }`}
+              >
+                <Upload className="h-3 w-3 shrink-0" />
+                <span>{hasPhoto ? 'Replace' : 'Upload'}</span>
+              </button>
+            )
+          })}
+        </div>
+      )}
 
       {/* Drag-and-drop indicator badge */}
       {dragTargetCell !== null && (

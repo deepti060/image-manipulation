@@ -53,6 +53,7 @@ export function ImageEditToolbar() {
   const resolved = resolveTemplateDefinition(collage)
   const totalCells = resolved.cells.length
   if (totalCells === 0) return null
+  const canEditBg = !resolved.staticTemplate?.backgroundImageSrc
 
   const cellIndex =
     selectedCollageCell !== null && selectedCollageCell < totalCells ? selectedCollageCell : 0
@@ -294,19 +295,21 @@ export function ImageEditToolbar() {
                 <Frame className="h-3.5 w-3.5" />
               </button>
 
-              <button
-                type="button"
-                onClick={() => bgColorInputRef.current?.click()}
-                title="Change background color"
-                aria-label="Change background color"
-                className={`${btnBase} gap-1.5 px-2 ${btnIdle}`}
-              >
-                <span
-                  className="h-4 w-4 rounded-full border border-slate-300 shadow-2xs dark:border-slate-500"
-                  style={{ backgroundColor: collage.borderColor || '#ffffff' }}
-                />
-                <span className="hidden text-[11px] font-semibold lg:inline">BG</span>
-              </button>
+              {canEditBg && (
+                <button
+                  type="button"
+                  onClick={() => bgColorInputRef.current?.click()}
+                  title="Change background color"
+                  aria-label="Change background color"
+                  className={`${btnBase} gap-1.5 px-2 ${btnIdle}`}
+                >
+                  <span
+                    className="h-4 w-4 rounded-full border border-slate-300 shadow-2xs dark:border-slate-500"
+                    style={{ backgroundColor: collage.borderColor || '#ffffff' }}
+                  />
+                  <span className="hidden text-[11px] font-semibold lg:inline">BG</span>
+                </button>
+              )}
 
               {photo && (
                 <>
@@ -547,17 +550,19 @@ export function ImageEditToolbar() {
               <span>Frames</span>
             </button>
 
-            <button
-              type="button"
-              onClick={() => bgColorInputRef.current?.click()}
-              className={mobItem}
-            >
-              <span
-                className="h-[18px] w-[18px] rounded-full border border-slate-300 dark:border-slate-500"
-                style={{ backgroundColor: collage.borderColor || '#ffffff' }}
-              />
-              <span>BG</span>
-            </button>
+            {canEditBg && (
+              <button
+                type="button"
+                onClick={() => bgColorInputRef.current?.click()}
+                className={mobItem}
+              >
+                <span
+                  className="h-[18px] w-[18px] rounded-full border border-slate-300 dark:border-slate-500"
+                  style={{ backgroundColor: collage.borderColor || '#ffffff' }}
+                />
+                <span>BG</span>
+              </button>
+            )}
 
             {photo && (
               <>
