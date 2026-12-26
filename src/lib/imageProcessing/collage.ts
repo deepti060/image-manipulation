@@ -506,7 +506,8 @@ export async function extractTemplateDefaultPhotos(
   tpl: StaticCollageTemplate,
 ): Promise<Record<number, CollageCellPhoto>> {
   const photos: Record<number, CollageCellPhoto> = {}
-  if (!tpl.backgroundImageSrc) {
+  const extractSrc = tpl.previewImageSrc ?? tpl.backgroundImageSrc
+  if (!extractSrc) {
     await Promise.all(
       tpl.cells.map(async (_, idx) => {
         const src = tpl.defaultPhotoSrcs[idx % tpl.defaultPhotoSrcs.length]
@@ -522,7 +523,7 @@ export async function extractTemplateDefaultPhotos(
     return photos
   }
 
-  const baseImg = await getCachedCollageImg(tpl.backgroundImageSrc)
+  const baseImg = await getCachedCollageImg(extractSrc)
   const srcW = baseImg.naturalWidth || tpl.width
   const srcH = baseImg.naturalHeight || tpl.height
 
@@ -568,7 +569,7 @@ export async function renderCollageImage(
   const canvas = getSharedRenderCanvas(collage.width, collage.height)
   const ctx = canvas.getContext('2d')
 
-  if (!ctx || cells.length === 0) {
+  if (!ctx) {
     return {
       src: canvas.toDataURL('image/png'),
       width: collage.width,
@@ -585,6 +586,25 @@ export async function renderCollageImage(
       ctx.drawImage(bgImg, 0, 0, collage.width, collage.height)
     } catch {
       // Fall back to solid background color if PNG fails to load
+    }
+  }
+
+  if (cells.length === 0) {
+    if (staticTemplate?.overlayImageSrc) {
+      try {
+        const ovImg = await getCachedCollageImg(staticTemplate.overlayImageSrc)
+        ctx.drawImage(ovImg, 0, 0, collage.width, collage.height)
+      } catch {
+        // Ignore broken overlay load
+      }
+    }
+    const src = options?.preview
+      ? canvas.toDataURL('image/webp', 0.88)
+      : canvas.toDataURL('image/png')
+    return {
+      src,
+      width: collage.width,
+      height: collage.height,
     }
   }
 
@@ -700,6 +720,15 @@ export async function renderCollageImage(
       }
     }
   })
+
+  if (staticTemplate?.overlayImageSrc) {
+    try {
+      const ovImg = await getCachedCollageImg(staticTemplate.overlayImageSrc)
+      ctx.drawImage(ovImg, 0, 0, collage.width, collage.height)
+    } catch {
+      // Ignore broken overlay load
+    }
+  }
 
   if (staticTemplate?.decorationsAfter) {
     drawDecorations(ctx, staticTemplate.decorationsAfter, collage.width, collage.height)

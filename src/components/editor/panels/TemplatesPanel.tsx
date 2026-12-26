@@ -95,140 +95,31 @@ const QUICK_TOOL_LINKS: Array<{ id: EditorTab; label: string; Icon: typeof Crop 
 ]
 
 function TemplateMiniPreview({ tpl }: { tpl: StaticCollageTemplate }) {
-  if (tpl.backgroundImageSrc) {
-    return (
-      <div
-        className="relative h-full w-full overflow-hidden rounded-md"
-        style={{ backgroundColor: tpl.backgroundColor }}
-      >
-        <img
-          src={tpl.backgroundImageSrc}
-          alt={tpl.label}
-          loading="lazy"
-          className="h-full w-full object-cover"
-        />
-      </div>
-    )
-  }
   const mainTitle = tpl.texts[0]
+  const thumbSrc = tpl.previewImageSrc ?? tpl.backgroundImageSrc
   return (
     <div
       className="relative h-full w-full overflow-hidden rounded-md"
       style={{ backgroundColor: tpl.backgroundColor }}
     >
-      <svg viewBox="0 0 100 100" preserveAspectRatio="none" className="h-full w-full">
-        {tpl.decorationsBefore?.map((dec, idx) =>
-          dec.kind === 'rect' ? (
-            <rect
-              key={`db-${idx}`}
-              x={dec.x}
-              y={dec.y}
-              width={dec.width}
-              height={dec.height}
-              rx={dec.rx ?? 0}
-              fill={dec.fill}
-              stroke={dec.stroke}
-              strokeWidth={dec.strokeWidth}
-              opacity={dec.opacity ?? 1}
-            />
-          ) : dec.kind === 'path' ? (
-            <path
-              key={`db-${idx}`}
-              d={dec.d}
-              fill={dec.fill ?? 'none'}
-              stroke={dec.stroke}
-              strokeWidth={dec.strokeWidth}
-              opacity={dec.opacity ?? 1}
-            />
-          ) : (
-            <line
-              key={`db-${idx}`}
-              x1={dec.x1}
-              y1={dec.y1}
-              x2={dec.x2}
-              y2={dec.y2}
-              stroke={dec.stroke}
-              strokeWidth={dec.strokeWidth}
-              opacity={dec.opacity ?? 1}
-            />
-          ),
-        )}
-
-        <defs>
-          {tpl.cells.map((cell, idx) => (
-            <clipPath key={`cp-${tpl.id}-${idx}`} id={`cp-${tpl.id}-${idx}`}>
-              <path d={cell.d} />
-            </clipPath>
-          ))}
-        </defs>
-
-        {tpl.cells.map((cell, idx) => {
-          const imgSrc = tpl.defaultPhotoSrcs[idx % tpl.defaultPhotoSrcs.length]
-          return (
-            <g key={`c-${idx}`}>
-              {tpl.cellFrameStyle && (
-                <rect
-                  x={cell.bbox.x - tpl.cellFrameStyle.padX}
-                  y={cell.bbox.y - tpl.cellFrameStyle.padTop}
-                  width={cell.bbox.width + tpl.cellFrameStyle.padX * 2}
-                  height={
-                    cell.bbox.height + tpl.cellFrameStyle.padTop + tpl.cellFrameStyle.padBottom
-                  }
-                  fill={tpl.cellFrameStyle.color}
-                />
-              )}
-              <image
-                href={imgSrc}
-                x={cell.bbox.x}
-                y={cell.bbox.y}
-                width={cell.bbox.width}
-                height={cell.bbox.height}
-                preserveAspectRatio="xMidYMid slice"
-                clipPath={`url(#cp-${tpl.id}-${idx})`}
-              />
-            </g>
-          )
-        })}
-
-        {tpl.decorationsAfter?.map((dec, idx) =>
-          dec.kind === 'rect' ? (
-            <rect
-              key={`da-${idx}`}
-              x={dec.x}
-              y={dec.y}
-              width={dec.width}
-              height={dec.height}
-              rx={dec.rx ?? 0}
-              fill={dec.fill}
-              stroke={dec.stroke}
-              strokeWidth={dec.strokeWidth}
-              opacity={dec.opacity ?? 1}
-            />
-          ) : dec.kind === 'path' ? (
-            <path
-              key={`da-${idx}`}
-              d={dec.d}
-              fill={dec.fill ?? 'none'}
-              stroke={dec.stroke}
-              strokeWidth={dec.strokeWidth}
-              opacity={dec.opacity ?? 1}
-            />
-          ) : (
-            <line
-              key={`da-${idx}`}
-              x1={dec.x1}
-              y1={dec.y1}
-              x2={dec.x2}
-              y2={dec.y2}
-              stroke={dec.stroke}
-              strokeWidth={dec.strokeWidth}
-              opacity={dec.opacity ?? 1}
-            />
-          ),
-        )}
-      </svg>
-
-      {mainTitle && (
+      {thumbSrc && (
+        <img
+          src={thumbSrc}
+          alt={tpl.label}
+          loading="lazy"
+          className="h-full w-full object-cover"
+        />
+      )}
+      {tpl.overlayImageSrc && (
+        <img
+          src={tpl.overlayImageSrc}
+          alt=""
+          aria-hidden="true"
+          loading="lazy"
+          className="pointer-events-none absolute inset-0 h-full w-full object-cover"
+        />
+      )}
+      {!tpl.previewImageSrc && mainTitle && (
         <div
           className="pointer-events-none absolute inset-x-1.5 truncate text-center leading-tight"
           style={{
