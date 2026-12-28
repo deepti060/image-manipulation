@@ -45,8 +45,11 @@ export function FiltersPanel({
   const [mobileCategory, setMobileCategory] = useState<FilterCategoryId>(FILTER_CATEGORIES[0].id)
   const [applying, setApplying] = useState(false)
   const [applyError, setApplyError] = useState<string | null>(null)
+  const [appliedSignature, setAppliedSignature] = useState<string | null>(null)
+  const [appliedCanvasNotice, setAppliedCanvasNotice] = useState<string | null>(null)
 
   const renderSeqRef = useRef(0)
+  const appliedNoticeTimerRef = useRef<number | null>(null)
   const previewRafRef = useRef<number | null>(null)
   const pendingCollageRef = useRef<CollageState | null>(null)
   const mobileStripRef = useRef<HTMLDivElement | null>(null)
@@ -126,6 +129,9 @@ export function FiltersPanel({
       if (scrollSpyRafRef.current !== null) {
         cancelAnimationFrame(scrollSpyRafRef.current)
       }
+      if (appliedNoticeTimerRef.current !== null) {
+        window.clearTimeout(appliedNoticeTimerRef.current)
+      }
     }
   }, [])
 
@@ -169,12 +175,32 @@ export function FiltersPanel({
     })
   }
 
-  const commitCellCollage = (nextCollage: CollageState, recordHistory = true, preview = false) => {
+  const currentFilterSignature = isEditingCell
+    ? `cell-${selectedCollageCell}:${activeFilter.preset}:${activeFilter.intensity}`
+    : `all:${activeFilter.preset}:${activeFilter.intensity}`
+  const isCurrentEffectApplied =
+    activeFilter.preset !== 'none' && appliedSignature === currentFilterSignature
+
+  const showAppliedCanvasNotice = (label: string) => {
+    if (appliedNoticeTimerRef.current !== null) {
+      window.clearTimeout(appliedNoticeTimerRef.current)
+    }
+    setAppliedCanvasNotice(label)
+    appliedNoticeTimerRef.current = window.setTimeout(() => {
+      appliedNoticeTimerRef.current = null
+      setAppliedCanvasNotice(null)
+    }, 2600)
+  }
+
+  const commitCellCollage = async (
+    nextCollage: CollageState,
+    recordHistory = true,
+    preview = false,
+  ) => {
     const seq = ++renderSeqRef.current
-    void renderCollageImage(nextCollage, preview ? { preview: true } : undefined).then((rendered) => {
-      if (seq !== renderSeqRef.current) return
-      setCollage(nextCollage, rendered, recordHistory)
-    })
+    const rendered = await renderCollageImage(nextCollage, preview ? { preview: true } : undefined)
+    if (seq !== renderSeqRef.current) return
+    setCollage(nextCollage, rendered, recordHistory)
   }
 
   const updateCellFilter = (
@@ -221,8 +247,10 @@ export function FiltersPanel({
   }
 
   const handleResetActiveFilter = () => {
+    setAppliedSignature(null)
+    setAppliedCanvasNotice(null)
     if (isEditingCell) {
-      updateCellFilter({ preset: 'none', intensity: 100 }, true, false)
+      void updateCellFilter({ preset: 'none', intensity: 100 }, true, false)
     } else {
       resetFilter()
     }
@@ -239,6 +267,7 @@ export function FiltersPanel({
       setApplyError(null)
       try {
         await commitCellCollage(collage, true, false)
+        setAppliedSignature(currentFilterSignature)
       } catch {
         setApplyError('Could not apply this effect. Try again or use a smaller image.')
       } finally {
@@ -248,6 +277,9 @@ export function FiltersPanel({
     }
 
     if (!image || !hasPendingAdjustments(adjustments, filter, frame) || applying) return
+    const appliedPresetLabel =
+      FILTER_CATEGORIES.flatMap((c) => c.presets).find((p) => p.id === filter.preset)?.label ??
+      'Effect'
     setApplying(true)
     setApplyError(null)
     try {
@@ -265,6 +297,8 @@ export function FiltersPanel({
         filter: { ...DEFAULT_FILTER },
         frame: { ...DEFAULT_FRAME },
       })
+      setAppliedSignature(null)
+      showAppliedCanvasNotice(`${appliedPresetLabel} applied`)
     } catch {
       setApplyError('Could not apply this effect. Try again or use a smaller image.')
     } finally {
@@ -278,6 +312,17 @@ export function FiltersPanel({
         <p role="alert" className="text-xs text-rose-600 dark:text-rose-300">
           {applyError}
         </p>
+      )}
+
+      {appliedCanvasNotice && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="flex items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1.5 text-xs font-semibold text-emerald-700 dark:border-emerald-500/40 dark:bg-emerald-500/15 dark:text-emerald-300"
+        >
+          <Check className="h-3.5 w-3.5 shrink-0" />
+          <span>{appliedCanvasNotice}</span>
+        </div>
       )}
 
       {/* MOBILE (< md): Compact Fotor-style Horizontal Filter Browser */}
@@ -306,8 +351,12 @@ export function FiltersPanel({
             type="button"
             disabled={activeFilter.preset === 'none' || applying}
             onClick={() => void handleApply()}
-            aria-label="Apply filter"
-            className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-full bg-teal-600 text-white transition hover:bg-teal-700 disabled:opacity-35"
+            aria-label={isCurrentEffectApplied ? 'Effect applied' : 'Apply filter'}
+            className={`flex h-7 w-7 cursor-pointer items-center justify-center rounded-full text-white transition disabled:opacity-35 ${
+              isCurrentEffectApplied
+                ? 'bg-emerald-600 ring-2 ring-emerald-200 dark:bg-emerald-500 dark:ring-emerald-500/30'
+                : 'bg-teal-600 hover:bg-teal-700'
+            }`}
           >
             <Check className="h-4 w-4" />
           </button>
@@ -651,9 +700,23 @@ export function FiltersPanel({
                                 type="button"
                                 disabled={applying}
                                 onClick={handleApply}
-                                className="h-8 cursor-pointer rounded-md bg-teal-600 px-3 text-xs font-semibold text-white shadow-xs transition hover:bg-teal-700 disabled:opacity-60"
+                                aria-pressed={isCurrentEffectApplied}
+                                className={`flex h-8 cursor-pointer items-center justify-center gap-1.5 rounded-md px-3 text-xs font-semibold shadow-xs transition disabled:opacity-60 ${
+                                  isCurrentEffectApplied
+                                    ? 'border border-emerald-300 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 dark:border-emerald-500/40 dark:bg-emerald-500/15 dark:text-emerald-300 dark:hover:bg-emerald-500/25'
+                                    : 'bg-teal-600 text-white hover:bg-teal-700'
+                                }`}
                               >
-                                {applying ? 'Applying...' : 'Apply'}
+                                {applying ? (
+                                  'Applying...'
+                                ) : isCurrentEffectApplied ? (
+                                  <>
+                                    <Check className="h-3.5 w-3.5" strokeWidth={2.5} />
+                                    <span>Applied</span>
+                                  </>
+                                ) : (
+                                  'Apply'
+                                )}
                               </button>
                               <button
                                 type="button"

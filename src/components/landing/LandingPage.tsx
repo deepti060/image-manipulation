@@ -8,6 +8,7 @@ import {
   FlaskConical,
   Frame,
   Gem,
+  Image as ImageIcon,
   Infinity as InfinityIcon,
   LayoutGrid,
   LayoutTemplate,
@@ -111,6 +112,8 @@ function getStudioTabIcon(tab: EditorTab) {
       return LayoutGrid
     case 'templates':
       return LayoutTemplate
+    case 'background':
+      return ImageIcon
   }
 }
 

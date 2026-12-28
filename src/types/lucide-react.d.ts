@@ -52,6 +52,7 @@ declare module 'lucide-react' {
   export const Hexagon: LucideIcon
   export const Home: LucideIcon
   export const Image: LucideIcon
+  export const ImageOff: LucideIcon
   export const ImagePlus: LucideIcon
   export const Infinity: LucideIcon
   export const Italic: LucideIcon
@@ -70,6 +71,7 @@ declare module 'lucide-react' {
   export const Minus: LucideIcon
   export const Monitor: LucideIcon
   export const Moon: LucideIcon
+  export const MoreHorizontal: LucideIcon
   export const Move: LucideIcon
   export const Paintbrush: LucideIcon
   export const Palette: LucideIcon

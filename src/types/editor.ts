@@ -1,4 +1,4 @@
-export type TextAlign = 'left' | 'center' | 'right'
+export type TextAlign = 'left' | 'center' | 'right' | 'justify'
 
 export type ShapeType =
   | 'rectangle'
@@ -121,6 +121,17 @@ export type GraphicColorSlot = {
   label: string
 }
 
+export type TextEffectId =
+  | 'none'
+  | 'shadow'
+  | 'stroke'
+  | 'stroke-shadow'
+  | 'stereo'
+  | 'duplicate-stroke'
+  | 'vintage'
+  | 'neon'
+  | 'glitch'
+
 export type TextObject = {
   id: string
   groupId?: string
@@ -141,8 +152,18 @@ export type TextObject = {
   strokeWidth?: number
   paintFirst?: 'fill' | 'stroke'
   charSpacing?: number
+  lineHeight?: number
+  textBackgroundColor?: string
   opacity: number // 0 to 100
   shadow: TextShadowConfig
+  textEffect?: TextEffectId
+  effectColor?: string
+  effectSecondaryColor?: string
+  effectDistance?: number
+  effectAngle?: number
+  effectCurve?: number // -100 to 100 (0 = Basic straight text)
+  locked?: boolean
+  hidden?: boolean
 }
 
 export type TextGraphicObject = {
@@ -161,6 +182,8 @@ export type TextGraphicObject = {
   rotation: number
   opacity: number // 0 to 100
   shadow: TextShadowConfig
+  locked?: boolean
+  hidden?: boolean
 }
 
 export type TextTemplateCategoryId = 'text-groups' | 'promation' | 'holiday'
@@ -204,6 +227,8 @@ export type OverlayImageObject = {
   opacity: number // 0 to 100
   flipX?: boolean
   flipY?: boolean
+  locked?: boolean
+  hidden?: boolean
 }
 
 export type ImageState = {
@@ -244,6 +269,19 @@ export type FrameSettings = {
   transparentBorder: boolean
 }
 
+export type CellShadowConfig = {
+  enabled: boolean
+  color: string
+  secondaryColor?: string
+  blur: number
+  distance: number
+  angle: number // 0 to 360 degrees
+  opacity: number // 0 to 100
+  strokeColor?: string
+  strokeWidth?: number // 0 to 30
+  roundedCorner?: boolean
+}
+
 export type CollageCellPhoto = {
   src: string
   naturalWidth: number
@@ -255,6 +293,8 @@ export type CollageCellPhoto = {
   fitMode?: 'cover' | 'contain'
   flipX?: boolean
   flipY?: boolean
+  opacity?: number // 0 to 100 (100 default)
+  shadow?: CellShadowConfig
   adjustments?: ImageAdjustments
   filter?: FilterSettings
 }
@@ -269,6 +309,12 @@ export type CollageState = {
   margins: number
   cornerRadius: number
   borderColor: string
+  backgroundImageSrc?: string
+  backgroundImageFit?: 'cover' | 'contain'
+  deletedCells?: number[]
+  lockedCells?: number[]
+  hiddenCells?: number[]
+  cellOffsets?: Record<number, { x: number; y: number }>
   photos: Record<number, CollageCellPhoto>
 }
 
@@ -300,6 +346,7 @@ export type EditorTab =
   | 'shapes'
   | 'collage'
   | 'templates'
+  | 'background'
 
 export type CropTargetSize = {
   id: string

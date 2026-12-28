@@ -128,6 +128,7 @@ export function CollageCanvasOverlay({
 
   const setCollage = useEditorStore((s) => s.setCollage)
   const setSelectedCollageCell = useEditorStore((s) => s.setSelectedCollageCell)
+  const setSelectedBackground = useEditorStore((s) => s.setSelectedBackground)
   const setCollageZoomEditCell = useEditorStore((s) => s.setCollageZoomEditCell)
   const setCollageLivePreview = useEditorStore((s) => s.setCollageLivePreview)
 
@@ -203,6 +204,7 @@ export function CollageCanvasOverlay({
 
   const orderedCells = useMemo(() => {
     if (!collage || !resolved || resolved.cells.length === 0) return []
+    const deletedSet = new Set(collage.deletedCells ?? [])
     return resolved.cells
       .map((cell, index) => ({
         cell,
@@ -215,6 +217,7 @@ export function CollageCanvasOverlay({
           resolved.isStaticTemplate,
         ),
       }))
+      .filter(({ index }) => !deletedSet.has(index))
       .sort((a, b) => (a.cell.zIndex ?? 0) - (b.cell.zIndex ?? 0) || a.index - b.index)
   }, [collage, resolved])
 
@@ -382,17 +385,25 @@ export function CollageCanvasOverlay({
     nextPhotos[startCellIndex] = valid[0]
 
     if (valid.length > 1) {
+      const deletedSet = new Set(collage.deletedCells ?? [])
       const remainingIndices: number[] = []
       for (let i = 0; i < total; i++) {
-        if (i !== startCellIndex && !nextPhotos[i]) remainingIndices.push(i)
+        if (i !== startCellIndex && !deletedSet.has(i) && !nextPhotos[i]) {
+          remainingIndices.push(i)
+        }
+      }
+      const visibleFallback = []
+      for (let i = 1; i <= total; i++) {
+        const idx = (startCellIndex + i) % total
+        if (!deletedSet.has(idx)) visibleFallback.push(idx)
       }
       let cursor = 0
-      let fallback = (startCellIndex + 1) % total
+      let fallback = 0
       for (let i = 1; i < valid.length; i++) {
         if (cursor < remainingIndices.length) {
           nextPhotos[remainingIndices[cursor++]] = valid[i]
-        } else {
-          nextPhotos[fallback % total] = valid[i]
+        } else if (visibleFallback.length > 0) {
+          nextPhotos[visibleFallback[fallback % visibleFallback.length]] = valid[i]
           fallback++
         }
       }
@@ -504,7 +515,7 @@ export function CollageCanvasOverlay({
     const justStartedMoving = !pan.moved
     pan.moved = true
 
-    const canSwap = resolved.cells.length > 1
+    const canSwap = orderedCellsRef.current.length > 1
     const hoveredIdx = canSwap ? hitTestCell(e.clientX, e.clientY) : pan.cellIndex
 
     // Cross-cell drag: smooth GPU ghost + target highlight (0 React re-renders per frame)
@@ -659,7 +670,9 @@ export function CollageCanvasOverlay({
   }
 
   const activeIndex =
-    selectedCollageCell !== null && selectedCollageCell < resolved.cells.length
+    selectedCollageCell !== null &&
+    selectedCollageCell < resolved.cells.length &&
+    !collage.deletedCells?.includes(selectedCollageCell)
       ? selectedCollageCell
       : null
   const highlightedDropCell = pointerSwapTarget ?? dragTargetCell
@@ -727,6 +740,11 @@ export function CollageCanvasOverlay({
         ref={svgRef}
         viewBox="0 0 100 100"
         preserveAspectRatio="none"
+        onPointerDown={(e) => {
+          if (e.target === e.currentTarget) {
+            setSelectedBackground(true)
+          }
+        }}
         style={{
           left: imageBox.left,
           top: imageBox.top,
