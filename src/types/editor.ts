@@ -101,6 +101,23 @@ export type MosaicPattern = 'square' | 'triangle' | 'hexagon'
 export type MosaicBrushMode = 'add' | 'erase'
 export type CutoutArea = 'keep' | 'remove'
 export type CutoutBrushMode = 'add' | 'erase'
+export type BlurMode = 'circular' | 'linear'
+
+export type BlurRegion = {
+  cx: number // 0..1 normalized horizontal center
+  cy: number // 0..1 normalized vertical center
+  radius: number // circular radius as fraction of min(width, height)
+  linearSize: number // linear half-band width as fraction of min(width, height)
+  angle: number // linear band rotation in degrees (-180..180)
+}
+
+export const DEFAULT_BLUR_REGION: BlurRegion = {
+  cx: 0.5,
+  cy: 0.5,
+  radius: 0.34,
+  linearSize: 0.2,
+  angle: 0,
+}
 
 export type FilterSettings = {
   preset: FilterPresetId
@@ -297,6 +314,7 @@ export type CollageCellPhoto = {
   shadow?: CellShadowConfig
   adjustments?: ImageAdjustments
   filter?: FilterSettings
+  frame?: FrameSettings
 }
 
 export type CollageState = {

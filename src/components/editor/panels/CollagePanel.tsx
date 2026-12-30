@@ -245,7 +245,7 @@ export function CollagePanel({ mobileSection = 'layouts', onSelectLayoutMobile }
         borderColor: '#ffffff',
         photos,
       }
-      setSelectedCollageCell(image && tpl.cells.length > 1 ? 1 : 0)
+      setSelectedCollageCell(0)
       await commitCollageUpdate(nextCollage, true)
       onSelectLayoutMobile?.()
       return
@@ -270,10 +270,15 @@ export function CollagePanel({ mobileSection = 'layouts', onSelectLayoutMobile }
       }
     })
 
+    const firstFilled = tpl.cells.findIndex((_, idx) => Boolean(nextPhotos[idx]))
     const nextSelected =
-      selectedCollageCell !== null && selectedCollageCell < tpl.cells.length
+      selectedCollageCell !== null &&
+      selectedCollageCell < tpl.cells.length &&
+      Boolean(nextPhotos[selectedCollageCell])
         ? selectedCollageCell
-        : 0
+        : firstFilled >= 0
+          ? firstFilled
+          : 0
     setSelectedCollageCell(nextSelected)
 
     await commitCollageUpdate(
@@ -333,10 +338,10 @@ export function CollagePanel({ mobileSection = 'layouts', onSelectLayoutMobile }
     if (!files || files.length === 0) return
     setIsLoadingPhotos(true)
     try {
-      const newPhotos = await filesToCellPhotos(files)
+      const newPhotos = await filesToCellPhotos(Array.from(files))
       if (newPhotos.length === 0) return
 
-      const base = ensureActiveCollage()
+      const base = useEditorStore.getState().collage ?? ensureActiveCollage()
       const maxCells = resolveTemplateDefinition(base).cells.length || 4
       const visibleIndices = getVisibleCollageCellIndices(base, maxCells)
       if (visibleIndices.length === 0) return
@@ -346,17 +351,20 @@ export function CollagePanel({ mobileSection = 'layouts', onSelectLayoutMobile }
 
       let cursor = 0
       let fallbackPos = 0
+      let firstAssignedIdx: number | null = null
       for (const photo of newPhotos) {
+        let targetIdx: number
         if (cursor < emptyIndices.length) {
-          nextPhotos[emptyIndices[cursor++]] = photo
+          targetIdx = emptyIndices[cursor++]
         } else {
-          nextPhotos[visibleIndices[fallbackPos % visibleIndices.length]] = photo
+          targetIdx = visibleIndices[fallbackPos % visibleIndices.length]
           fallbackPos++
         }
+        nextPhotos[targetIdx] = photo
+        if (firstAssignedIdx === null) firstAssignedIdx = targetIdx
       }
 
-      const firstEmpty = visibleIndices.find((i) => !nextPhotos[i])
-      setSelectedCollageCell(firstEmpty ?? visibleIndices[0])
+      setSelectedCollageCell(firstAssignedIdx ?? visibleIndices[0])
       await commitCollageUpdate({ ...base, photos: nextPhotos }, true)
     } finally {
       setIsLoadingPhotos(false)
@@ -369,9 +377,9 @@ export function CollagePanel({ mobileSection = 'layouts', onSelectLayoutMobile }
     if (!files || files.length === 0) return
     setIsLoadingPhotos(true)
     try {
-      const newPhotos = await filesToCellPhotos(files)
+      const newPhotos = await filesToCellPhotos(Array.from(files))
       if (newPhotos.length === 0) return
-      const base = ensureActiveCollage()
+      const base = useEditorStore.getState().collage ?? ensureActiveCollage()
       const maxCells = resolveTemplateDefinition(base).cells.length || 4
       const nextPhotos: Record<number, CollageCellPhoto> = { ...base.photos }
       const targetIdx = Math.min(maxCells - 1, Math.max(0, targetSingleCell))

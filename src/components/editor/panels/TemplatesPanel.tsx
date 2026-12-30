@@ -319,11 +319,11 @@ export function TemplatesPanel({
   }
 
   const handleAddOverlayFiles = async (e: ChangeEvent<HTMLInputElement>) => {
-    const files = e.target.files
+    const rawFiles = e.target.files ? Array.from(e.target.files) : []
     e.target.value = ''
-    if (!files || files.length === 0) return
+    if (rawFiles.length === 0) return
 
-    const validFiles = Array.from(files).filter(isSupportedImageFile)
+    const validFiles = rawFiles.filter(isSupportedImageFile)
     if (validFiles.length === 0) {
       setPanelError(`Unsupported file. Please choose ${SUPPORTED_FORMATS_LABEL}.`)
       return
@@ -370,7 +370,7 @@ export function TemplatesPanel({
     }
   }
 
-  const handleReplaceFiles = async (files: FileList, startIdx: number, replaceAll = false) => {
+  const handleReplaceFiles = async (files: FileList | File[], startIdx: number, replaceAll = false) => {
     if (!collage || !activeStaticTpl) return
     const imageFiles = Array.from(files).filter(isSupportedImageFile)
     if (imageFiles.length === 0) {
@@ -397,9 +397,10 @@ export function TemplatesPanel({
       return
     }
 
-    const nextPhotos = { ...collage.photos }
+    const latestCollage = useEditorStore.getState().collage ?? collage
+    const nextPhotos = { ...latestCollage.photos }
     const total = activeStaticTpl.cells.length
-    const visibleIndices = getVisibleCollageCellIndices(collage, total)
+    const visibleIndices = getVisibleCollageCellIndices(latestCollage, total)
     if (visibleIndices.length === 0) return
     if (replaceAll) {
       valid.forEach((p, idx) => {
@@ -412,7 +413,7 @@ export function TemplatesPanel({
       })
     }
 
-    const nextCollage = { ...collage, photos: nextPhotos }
+    const nextCollage = { ...latestCollage, photos: nextPhotos }
     const rendered = await renderCollageImage(nextCollage)
     setSelectedCollageCell(startIdx)
     setCollage(nextCollage, rendered, true)
@@ -672,10 +673,11 @@ export function TemplatesPanel({
         type="file"
         accept={IMAGE_FILE_ACCEPT}
         onChange={(e: ChangeEvent<HTMLInputElement>) => {
-          if (e.target.files?.length) {
-            void handleReplaceFiles(e.target.files, targetCellRef.current, false)
-          }
+          const rawFiles = e.target.files ? Array.from(e.target.files) : []
           e.target.value = ''
+          if (rawFiles.length > 0) {
+            void handleReplaceFiles(rawFiles, targetCellRef.current, false)
+          }
         }}
         className="hidden"
       />
@@ -685,10 +687,11 @@ export function TemplatesPanel({
         accept={IMAGE_FILE_ACCEPT}
         multiple
         onChange={(e: ChangeEvent<HTMLInputElement>) => {
-          if (e.target.files?.length) {
-            void handleReplaceFiles(e.target.files, 0, true)
-          }
+          const rawFiles = e.target.files ? Array.from(e.target.files) : []
           e.target.value = ''
+          if (rawFiles.length > 0) {
+            void handleReplaceFiles(rawFiles, 0, true)
+          }
         }}
         className="hidden"
       />

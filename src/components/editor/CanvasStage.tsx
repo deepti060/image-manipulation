@@ -7,8 +7,10 @@ import { CellZoomEditOverlay } from './CellZoomEditOverlay'
 import {
   buildSvgImageAttrs,
   CollageCanvasOverlay,
+  CollageEmptySlotsOverlay,
   CollageLiveCellPreview,
 } from './CollageCanvasOverlay'
+import { BlurCanvasOverlay } from './BlurCanvasOverlay'
 import { CutoutCanvasOverlay } from './CutoutCanvasOverlay'
 import { EmptyUploadStage } from './EmptyUploadStage'
 import { ImageEditToolbar } from './ImageEditToolbar'
@@ -153,6 +155,7 @@ export function CanvasStage({
 
   const isMosaicMode = useEditorStore((s) => s.isMosaicMode)
   const isCutoutMode = useEditorStore((s) => s.isCutoutMode)
+  const isBlurMode = useEditorStore((s) => s.isBlurMode)
   const collageLivePreview = useEditorStore((s) => s.collageLivePreview)
   const mosaicPattern = useEditorStore((s) => s.mosaicPattern)
   const mosaicIntensity = useEditorStore((s) => s.mosaicIntensity)
@@ -793,15 +796,15 @@ export function CanvasStage({
           layout.scale,
           layout.left,
           layout.top,
-          !isCropping && !isMosaicMode && !isCutoutMode,
+          !isCropping && !isMosaicMode && !isCutoutMode && !isBlurMode,
         )
         canvas.add(shapeNode)
-        if (!isCropping && !isMosaicMode && !isCutoutMode && sh.id === selectedIdRef.current) {
+        if (!isCropping && !isMosaicMode && !isCutoutMode && !isBlurMode && sh.id === selectedIdRef.current) {
           canvas.setActiveObject(shapeNode)
         }
       })
 
-      const canInteract = !isCropping && !isMosaicMode && !isCutoutMode
+      const canInteract = !isCropping && !isMosaicMode && !isCutoutMode && !isBlurMode
 
       overlayClones.forEach(({ item, node }) => {
         const srcW = node.width || item.width || 200
@@ -1268,6 +1271,7 @@ export function CanvasStage({
     isCropping,
     isMosaicMode,
     isCutoutMode,
+    isBlurMode,
     cropShape,
     cropAspect,
     cropCornerRadius,
@@ -1522,7 +1526,7 @@ export function CanvasStage({
   // Sync programmatic selection changes
   useEffect(() => {
     const canvas = fabricRef.current
-    if (!canvas || applyingRef.current || isCropping || isMosaicMode || isCutoutMode) return
+    if (!canvas || applyingRef.current || isCropping || isMosaicMode || isCutoutMode || isBlurMode) return
     const current = canvas.getActiveObject() as TaggedObject | undefined
     if (current?.data?.id === selectedId) return
 
@@ -1537,7 +1541,7 @@ export function CanvasStage({
     }
     canvas.requestRenderAll()
     applyingRef.current = false
-  }, [selectedId, isCropping, isMosaicMode, isCutoutMode])
+  }, [selectedId, isCropping, isMosaicMode, isCutoutMode, isBlurMode])
 
   const isTemplateQuickReplaceActive = Boolean(
     image &&
@@ -1547,6 +1551,7 @@ export function CanvasStage({
       !isCropping &&
       !isMosaicMode &&
       !isCutoutMode &&
+      !isBlurMode &&
       imageBox.width > 0,
   )
 
@@ -1739,18 +1744,23 @@ export function CanvasStage({
       const valid = loaded.filter((p): p is CollageCellPhoto => p !== null)
       if (valid.length === 0) return
 
-      const nextPhotos = { ...collage.photos }
-      const deletedSet = new Set(collage.deletedCells ?? [])
+      const latestCollage = useEditorStore.getState().collage ?? collage
+      const latestResolved = resolveTemplateDefinition(latestCollage)
+      const latestTotal = latestResolved.cells.length
+      if (latestTotal === 0) return
+
+      const nextPhotos = { ...latestCollage.photos }
+      const deletedSet = new Set(latestCollage.deletedCells ?? [])
       const visibleOrder: number[] = []
-      for (let i = 0; i < total; i++) {
-        const idx = (startCellIndex + i) % total
+      for (let i = 0; i < latestTotal; i++) {
+        const idx = (startCellIndex + i) % latestTotal
         if (!deletedSet.has(idx)) visibleOrder.push(idx)
       }
       if (visibleOrder.length === 0) return
       valid.forEach((p, idx) => {
         nextPhotos[visibleOrder[idx % visibleOrder.length]] = p
       })
-      const nextCollage = { ...collage, photos: nextPhotos }
+      const nextCollage = { ...latestCollage, photos: nextPhotos }
       const rendered = await renderCollageImage(nextCollage)
       setSelectedCollageCell(startCellIndex)
       setCollage(nextCollage, rendered, true)
@@ -1759,11 +1769,11 @@ export function CanvasStage({
   )
 
   const handleTemplateReplaceInputChange = (e: ChangeEvent<HTMLInputElement>) => {
-    const files = e.target.files
-    if (files && files.length > 0) {
-      void applyTemplateCellFiles(files, templateReplaceCellRef.current)
-    }
+    const rawFiles = e.target.files ? Array.from(e.target.files) : []
     e.target.value = ''
+    if (rawFiles.length > 0) {
+      void applyTemplateCellFiles(rawFiles, templateReplaceCellRef.current)
+    }
   }
 
   const handleCanvasDragOver = (e: DragEvent<HTMLDivElement>) => {
@@ -1841,6 +1851,7 @@ export function CanvasStage({
       !isCropping &&
       !isMosaicMode &&
       !isCutoutMode &&
+      !isBlurMode &&
       collageZoomEditCell === null &&
       (isTextSelected || (activeTab === 'text' && selectedCollageCell === null)),
   )
@@ -1854,6 +1865,7 @@ export function CanvasStage({
       !isCropping &&
       !isMosaicMode &&
       !isCutoutMode &&
+      !isBlurMode &&
       collageZoomEditCell === null &&
       selectedOverlay,
   )
@@ -1864,6 +1876,7 @@ export function CanvasStage({
       !isCropping &&
       !isMosaicMode &&
       !isCutoutMode &&
+      !isBlurMode &&
       collageZoomEditCell === null &&
       collage &&
       selectedCollageCell !== null &&
@@ -1872,6 +1885,7 @@ export function CanvasStage({
         activeTab === 'templates' ||
         activeTab === 'adjust' ||
         activeTab === 'filters' ||
+        activeTab === 'frames' ||
         Boolean(collage.activeStaticTemplateId)),
   )
   const showBackgroundToolbar = Boolean(
@@ -1882,6 +1896,7 @@ export function CanvasStage({
       !isCropping &&
       !isMosaicMode &&
       !isCutoutMode &&
+      !isBlurMode &&
       collageZoomEditCell === null &&
       collage &&
       selectedBackground,
@@ -1965,7 +1980,7 @@ export function CanvasStage({
           ref={templateWrapRef}
           className="relative"
           onPointerDown={(e) => {
-            if (!collage || isCropping || isMosaicMode || isCutoutMode || collageZoomEditCell !== null) {
+            if (!collage || isCropping || isMosaicMode || isCutoutMode || isBlurMode || collageZoomEditCell !== null) {
               templateClickStartRef.current = null
               return
             }
@@ -1984,6 +1999,44 @@ export function CanvasStage({
                     lx <= imageBox.left + imageBox.width &&
                     ly >= imageBox.top &&
                     ly <= imageBox.top + imageBox.height
+                  if (insideImage && collage) {
+                    const px = ((lx - imageBox.left) / imageBox.width) * collage.width
+                    const py = ((ly - imageBox.top) / imageBox.height) * collage.height
+                    const resolved = resolveTemplateDefinition(collage)
+                    if (!hitCanvasRef.current) {
+                      hitCanvasRef.current = document.createElement('canvas')
+                    }
+                    const hCtx = hitCanvasRef.current.getContext('2d')
+                    if (hCtx && resolved.cells.length > 0) {
+                      const deletedSet = new Set(collage.deletedCells ?? [])
+                      const ordered = resolved.cells
+                        .map((cell, index) => ({
+                          cell,
+                          index,
+                          geom: resolveCollageCellGeometry(
+                            collage,
+                            cell,
+                            resolved.cells,
+                            resolved.strokeMode,
+                            resolved.isStaticTemplate,
+                          ),
+                        }))
+                        .filter(({ index }) => !deletedSet.has(index))
+                        .sort((a, b) => (a.cell.zIndex ?? 0) - (b.cell.zIndex ?? 0) || a.index - b.index)
+                      let hitCell: number | null = null
+                      for (let i = ordered.length - 1; i >= 0; i--) {
+                        if (hCtx.isPointInPath(ordered[i].geom.pixelPath2D, px, py)) {
+                          hitCell = ordered[i].index
+                          break
+                        }
+                      }
+                      if (hitCell !== null && collage.photos[hitCell]) {
+                        setSelectedId(null)
+                        setSelectedCollageCell(hitCell)
+                        return
+                      }
+                    }
+                  }
                   setSelectedBackground(insideImage)
                 }
               }
@@ -2317,6 +2370,7 @@ export function CanvasStage({
           !isCropping &&
           !isMosaicMode &&
           !isCutoutMode &&
+          !isBlurMode &&
           collageZoomEditCell === null &&
           imageBox.width > 0 && (
             <CollageCanvasOverlay
@@ -2327,12 +2381,28 @@ export function CanvasStage({
             />
           )}
 
+        {image &&
+          collage &&
+          !collage.activeStaticTemplateId &&
+          activeTab !== 'collage' &&
+          !(activeTab === 'templates' && templatePhotoEditMode) &&
+          !isCropping &&
+          !isMosaicMode &&
+          !isCutoutMode &&
+          !isBlurMode &&
+          collageZoomEditCell === null &&
+          imageBox.width > 0 && <CollageEmptySlotsOverlay imageBox={imageBox} />}
+
         {image && collage && collageZoomEditCell !== null && imageBox.width > 0 && (
           <CellZoomEditOverlay key={collageZoomEditCell} imageBox={imageBox} />
         )}
 
         {image && isCutoutMode && imageBox.width > 0 && (
           <CutoutCanvasOverlay imageBox={imageBox} previewSrc={previewSrc} />
+        )}
+
+        {image && isBlurMode && imageBox.width > 0 && (
+          <BlurCanvasOverlay imageBox={imageBox} previewSrc={previewSrc} />
         )}
 
         {image && isCropping && (

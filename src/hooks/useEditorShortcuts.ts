@@ -22,6 +22,8 @@ export function useEditorShortcuts(
   const isCropping = useEditorStore((s) => s.isCropping)
   const isMosaicMode = useEditorStore((s) => s.isMosaicMode)
   const isCutoutMode = useEditorStore((s) => s.isCutoutMode)
+  const isBlurMode = useEditorStore((s) => s.isBlurMode)
+  const blurIntensity = useEditorStore((s) => s.blurIntensity)
   const mosaicHasStrokes = useEditorStore((s) => s.mosaicHasStrokes)
   const setIsCropping = useEditorStore((s) => s.setIsCropping)
   const setCollage = useEditorStore((s) => s.setCollage)
@@ -29,6 +31,8 @@ export function useEditorShortcuts(
   const updateText = useEditorStore((s) => s.updateText)
   const triggerMosaicApply = useEditorStore((s) => s.triggerMosaicApply)
   const triggerMosaicCancel = useEditorStore((s) => s.triggerMosaicCancel)
+  const triggerBlurApply = useEditorStore((s) => s.triggerBlurApply)
+  const triggerBlurCancel = useEditorStore((s) => s.triggerBlurCancel)
   const deleteSelected = useEditorStore((s) => s.deleteSelected)
   const undo = useEditorStore((s) => s.undo)
   const redo = useEditorStore((s) => s.redo)
@@ -77,11 +81,25 @@ export function useEditorShortcuts(
         }
       }
 
+      if (isBlurMode) {
+        if (event.key === 'Escape') {
+          event.preventDefault()
+          triggerBlurCancel()
+          return
+        }
+        if (event.key === 'Enter' && blurIntensity > 0) {
+          event.preventDefault()
+          triggerBlurApply()
+          return
+        }
+      }
+
       if (
         (event.key === 'Delete' || event.key === 'Backspace') &&
         !isCropping &&
         !isMosaicMode &&
         !isCutoutMode &&
+        !isBlurMode &&
         collageZoomEditCell === null
       ) {
         if (selectedId) {
@@ -144,6 +162,8 @@ export function useEditorShortcuts(
     isCropping,
     isMosaicMode,
     isCutoutMode,
+    isBlurMode,
+    blurIntensity,
     mosaicHasStrokes,
     setIsCropping,
     setCollage,
@@ -151,6 +171,8 @@ export function useEditorShortcuts(
     updateText,
     triggerMosaicApply,
     triggerMosaicCancel,
+    triggerBlurApply,
+    triggerBlurCancel,
     deleteSelected,
     undo,
     redo,

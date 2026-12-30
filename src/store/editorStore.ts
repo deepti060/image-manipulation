@@ -5,6 +5,8 @@ import {
   DEFAULT_FILTER,
   DEFAULT_FRAME,
   DEFAULT_TEXT_DRAFT,
+  type BlurMode,
+  type BlurRegion,
   type CollageCellPhoto,
   type CollageState,
   type CropRegion,
@@ -12,6 +14,7 @@ import {
   type CropTargetSize,
   type CutoutArea,
   type CutoutBrushMode,
+  DEFAULT_BLUR_REGION,
   type EditorPage,
   type EditorSnapshot,
   type EditorTab,
@@ -109,6 +112,14 @@ type EditorStore = {
   cutoutApplyTick: number
   cutoutResetTick: number
 
+  // Selective Focus Blur state
+  isBlurMode: boolean
+  blurMode: BlurMode
+  blurIntensity: number
+  blurRegion: BlurRegion
+  blurApplyTick: number
+  blurResetTick: number
+
   // History
   history: EditorSnapshot[]
   future: EditorSnapshot[]
@@ -177,6 +188,13 @@ type EditorStore = {
   setCutoutHasStrokes: (hasStrokes: boolean) => void
   triggerCutoutApply: () => void
   triggerCutoutCancel: () => void
+
+  setIsBlurMode: (active: boolean) => void
+  setBlurMode: (mode: BlurMode) => void
+  setBlurIntensity: (intensity: number) => void
+  setBlurRegion: (region: Partial<BlurRegion>) => void
+  triggerBlurApply: () => void
+  triggerBlurCancel: () => void
 
   addText: (text: TextObject) => void
   updateText: (id: string, updates: Partial<TextObject>, recordHistory?: boolean) => void
@@ -286,6 +304,13 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
   cutoutApplyTick: 0,
   cutoutResetTick: 0,
 
+  isBlurMode: false,
+  blurMode: 'circular',
+  blurIntensity: 50,
+  blurRegion: { ...DEFAULT_BLUR_REGION },
+  blurApplyTick: 0,
+  blurResetTick: 0,
+
   history: [],
   future: [],
 
@@ -326,6 +351,7 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
       isCutoutMode: activeTab === 'adjust' ? state.isCutoutMode : false,
       cutoutPreviewing: activeTab === 'adjust' ? state.cutoutPreviewing : false,
       cutoutHasStrokes: activeTab === 'adjust' ? state.cutoutHasStrokes : false,
+      isBlurMode: activeTab === 'adjust' ? state.isBlurMode : false,
       templatePhotoEditMode: activeTab === 'templates' ? state.templatePhotoEditMode : false,
       collageZoomEditCell:
         activeTab === 'collage' || activeTab === 'templates' ? state.collageZoomEditCell : null,
@@ -375,6 +401,8 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
         isCutoutMode: false,
         cutoutPreviewing: false,
         cutoutHasStrokes: false,
+        isBlurMode: false,
+        blurRegion: { ...DEFAULT_BLUR_REGION },
         zoom: 'fit' as const,
         isComparing: false,
       }
@@ -491,6 +519,7 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
     set((state) => ({
       isCropping,
       isMosaicMode: isCropping ? false : state.isMosaicMode,
+      isBlurMode: isCropping ? false : state.isBlurMode,
       selectedBackground: isCropping ? false : state.selectedBackground,
       cropRegion: isCropping ? state.cropRegion : null,
       cropTargetSize: isCropping ? state.cropTargetSize : null,
@@ -545,6 +574,7 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
       isMosaicMode,
       isCropping: isMosaicMode ? false : state.isCropping,
       isCutoutMode: isMosaicMode ? false : state.isCutoutMode,
+      isBlurMode: isMosaicMode ? false : state.isBlurMode,
       cutoutPreviewing: isMosaicMode ? false : state.cutoutPreviewing,
       selectedId: isMosaicMode ? null : state.selectedId,
       selectedBackground: isMosaicMode ? false : state.selectedBackground,
@@ -569,6 +599,7 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
       isCutoutMode: active,
       isCropping: active ? false : state.isCropping,
       isMosaicMode: active ? false : state.isMosaicMode,
+      isBlurMode: active ? false : state.isBlurMode,
       cutoutPreviewing: false,
       cutoutHasStrokes: active ? state.cutoutHasStrokes : false,
       cutoutResetTick: active ? state.cutoutResetTick : state.cutoutResetTick + 1,
@@ -592,6 +623,34 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
       cutoutPreviewing: false,
       cutoutHasStrokes: false,
       cutoutResetTick: state.cutoutResetTick + 1,
+    })),
+
+  setIsBlurMode: (active) =>
+    set((state) => ({
+      isBlurMode: active,
+      isCropping: active ? false : state.isCropping,
+      isMosaicMode: active ? false : state.isMosaicMode,
+      isCutoutMode: active ? false : state.isCutoutMode,
+      cutoutPreviewing: active ? false : state.cutoutPreviewing,
+      blurRegion: active ? { ...DEFAULT_BLUR_REGION } : state.blurRegion,
+      blurResetTick: active ? state.blurResetTick : state.blurResetTick + 1,
+      selectedId: active ? null : state.selectedId,
+      selectedBackground: active ? false : state.selectedBackground,
+    })),
+  setBlurMode: (blurMode) => set({ blurMode }),
+  setBlurIntensity: (blurIntensity) =>
+    set({ blurIntensity: Math.min(100, Math.max(0, Math.round(blurIntensity))) }),
+  setBlurRegion: (region) =>
+    set((state) => ({
+      blurRegion: { ...state.blurRegion, ...region },
+    })),
+  triggerBlurApply: () => set((state) => ({ blurApplyTick: state.blurApplyTick + 1 })),
+  triggerBlurCancel: () =>
+    set((state) => ({
+      isBlurMode: false,
+      blurRegion: { ...DEFAULT_BLUR_REGION },
+      blurIntensity: 50,
+      blurResetTick: state.blurResetTick + 1,
     })),
 
   addText: (text) =>
@@ -845,6 +904,7 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
       selectedId: null,
       isCropping: false,
       isMosaicMode: false,
+      isBlurMode: false,
       mosaicHasStrokes: false,
       cropRegion: null,
       cropTargetSize: null,
@@ -873,6 +933,7 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
       selectedId: null,
       isCropping: false,
       isMosaicMode: false,
+      isBlurMode: false,
       mosaicHasStrokes: false,
       cropRegion: null,
       cropTargetSize: null,
@@ -949,6 +1010,7 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
         isCropping: false,
         isMosaicMode: false,
         isCutoutMode: false,
+        isBlurMode: false,
         history: [],
         future: [],
       }
@@ -985,6 +1047,7 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
         isCropping: false,
         isMosaicMode: false,
         isCutoutMode: false,
+        isBlurMode: false,
         history: [],
         future: [],
       }
@@ -1036,6 +1099,7 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
         isCropping: false,
         isMosaicMode: false,
         isCutoutMode: false,
+        isBlurMode: false,
         history: [],
         future: [],
       }
@@ -1075,6 +1139,7 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
         isCropping: false,
         isMosaicMode: false,
         isCutoutMode: false,
+        isBlurMode: false,
         history: [],
         future: [],
       }

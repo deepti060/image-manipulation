@@ -12,6 +12,7 @@ import {
   hasPendingAdjustments,
   renderProcessedCanvasAsync,
 } from '@/lib/imageProcessing/adjustments'
+import { applyFrameToCanvasAsync } from '@/lib/imageProcessing/frames'
 import { loadHtmlImage } from '@/lib/imageProcessing/transforms'
 import {
   DEFAULT_ADJUSTMENTS,
@@ -818,6 +819,54 @@ export async function renderCollageImage(
     .filter(({ index }) => !deletedSet.has(index) && !hiddenSet.has(index))
     .sort((a, b) => (a.cell.zIndex ?? 0) - (b.cell.zIndex ?? 0) || a.index - b.index)
 
+  // Pre-render per-cell frames at exact cell pixel dimensions so cover-crop never slices the frame
+  const framedCellCanvases = new Map<number, HTMLCanvasElement>()
+  await Promise.all(
+    orderedCells.map(async ({ cell, index }) => {
+      const photo = collage.photos[index]
+      if (!photo?.frame || photo.frame.style === 'none') return
+      const imgEl = cellDrawables.get(index) ?? loadedImages.get(photo.src)
+      if (!imgEl) return
+      const geom = resolveCollageCellGeometry(
+        collage,
+        cell,
+        cells,
+        strokeMode,
+        isStaticTemplate,
+      )
+      const cw = Math.max(1, Math.round(geom.pixelBBox.width))
+      const ch = Math.max(1, Math.round(geom.pixelBBox.height))
+      const cellCanvas = document.createElement('canvas')
+      cellCanvas.width = cw
+      cellCanvas.height = ch
+      const cCtx = cellCanvas.getContext('2d')
+      if (!cCtx) return
+      if (photo.fitMode === 'contain') {
+        cCtx.fillStyle = collage.borderColor || '#f8fafc'
+        cCtx.fillRect(0, 0, cw, ch)
+      }
+      const { cx, cy, drawW, drawH } = computeCellCoverDrawMetrics(geom.pixelBBox, photo)
+      cCtx.save()
+      cCtx.translate(cx - geom.pixelBBox.x, cy - geom.pixelBBox.y)
+      if (photo.rotation) {
+        cCtx.rotate((photo.rotation * Math.PI) / 180)
+      }
+      if (photo.flipX || photo.flipY) {
+        cCtx.scale(photo.flipX ? -1 : 1, photo.flipY ? -1 : 1)
+      }
+      cCtx.imageSmoothingEnabled = true
+      cCtx.imageSmoothingQuality = 'high'
+      cCtx.drawImage(imgEl, -drawW / 2, -drawH / 2, drawW, drawH)
+      cCtx.restore()
+      try {
+        const framed = await applyFrameToCanvasAsync(cellCanvas, photo.frame)
+        framedCellCanvases.set(index, framed)
+      } catch {
+        framedCellCanvases.set(index, cellCanvas)
+      }
+    }),
+  )
+
   const minSide = Math.min(collage.width, collage.height)
   const spacingPx = (Math.max(0, collage.spacing) / 1000) * minSide
 
@@ -889,21 +938,39 @@ export async function renderCollageImage(
     if (photo && imgEl) {
       const cellAlpha = Math.max(0, Math.min(1, (photo.opacity ?? 100) / 100))
       ctx.globalAlpha = cellAlpha
-      if (photo.fitMode === 'contain') {
-        ctx.fillStyle = collage.borderColor || '#f8fafc'
-        ctx.fillRect(0, 0, collage.width, collage.height)
+      const framedCanvas = framedCellCanvases.get(index)
+      if (framedCanvas) {
+        const bx = geom.pixelBBox.x
+        const by = geom.pixelBBox.y
+        const bw = geom.pixelBBox.width
+        const bh = geom.pixelBBox.height
+        if (framedCanvas.width === Math.round(bw) && framedCanvas.height === Math.round(bh)) {
+          ctx.drawImage(framedCanvas, bx, by, bw, bh)
+        } else {
+          ctx.fillStyle = collage.borderColor || '#f8fafc'
+          ctx.fillRect(bx, by, bw, bh)
+          const fit = Math.min(bw / Math.max(1, framedCanvas.width), bh / Math.max(1, framedCanvas.height))
+          const fw = framedCanvas.width * fit
+          const fh = framedCanvas.height * fit
+          ctx.drawImage(framedCanvas, bx + (bw - fw) / 2, by + (bh - fh) / 2, fw, fh)
+        }
+      } else {
+        if (photo.fitMode === 'contain') {
+          ctx.fillStyle = collage.borderColor || '#f8fafc'
+          ctx.fillRect(0, 0, collage.width, collage.height)
+        }
+        const { cx, cy, drawW, drawH } = computeCellCoverDrawMetrics(geom.pixelBBox, photo)
+        ctx.translate(cx, cy)
+        if (photo.rotation) {
+          ctx.rotate((photo.rotation * Math.PI) / 180)
+        }
+        if (photo.flipX || photo.flipY) {
+          ctx.scale(photo.flipX ? -1 : 1, photo.flipY ? -1 : 1)
+        }
+        ctx.imageSmoothingEnabled = true
+        ctx.imageSmoothingQuality = 'high'
+        ctx.drawImage(imgEl, -drawW / 2, -drawH / 2, drawW, drawH)
       }
-      const { cx, cy, drawW, drawH } = computeCellCoverDrawMetrics(geom.pixelBBox, photo)
-      ctx.translate(cx, cy)
-      if (photo.rotation) {
-        ctx.rotate((photo.rotation * Math.PI) / 180)
-      }
-      if (photo.flipX || photo.flipY) {
-        ctx.scale(photo.flipX ? -1 : 1, photo.flipY ? -1 : 1)
-      }
-      ctx.imageSmoothingEnabled = true
-      ctx.imageSmoothingQuality = 'high'
-      ctx.drawImage(imgEl, -drawW / 2, -drawH / 2, drawW, drawH)
     } else {
       ctx.fillStyle = '#f8fafc'
       ctx.fillRect(0, 0, collage.width, collage.height)

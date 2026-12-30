@@ -116,6 +116,411 @@ type CollageCanvasOverlayProps = {
   onDoneTemplatePhotoEdit?: () => void
 }
 
+type OrderedCollageCell = {
+  cell: NonNullable<ReturnType<typeof resolveTemplateDefinition>['cells'][number]>
+  index: number
+  geom: ReturnType<typeof resolveCollageCellGeometry>
+}
+
+function bboxesOverlap(
+  a: { x: number; y: number; width: number; height: number },
+  b: { x: number; y: number; width: number; height: number },
+): boolean {
+  return a.x < b.x + b.width && a.x + a.width > b.x && a.y < b.y + b.height && a.y + a.height > b.y
+}
+
+function computeVisibleCellAnchor(
+  orderedCells: OrderedCollageCell[],
+  ordIdx: number,
+  collageWidth: number,
+  collageHeight: number,
+): { x: number; y: number } {
+  const target = orderedCells[ordIdx]
+  const ob = target.geom.overlayBBox
+  const fallback = { x: ob.x + ob.width / 2, y: ob.y + ob.height / 2 }
+
+  if (typeof document === 'undefined') return fallback
+
+  const occluders = orderedCells
+    .slice(ordIdx + 1)
+    .filter((other) => bboxesOverlap(ob, other.geom.overlayBBox))
+  if (occluders.length === 0) return fallback
+
+  const canvas = document.createElement('canvas')
+  const ctx = canvas.getContext('2d')
+  if (!ctx) return fallback
+
+  const pb = target.geom.pixelBBox
+  if (pb.width <= 0 || pb.height <= 0) return fallback
+
+  const isVisiblePt = (px: number, py: number): boolean => {
+    if (!ctx.isPointInPath(target.geom.pixelPath2D, px, py)) return false
+    for (let k = 0; k < occluders.length; k++) {
+      if (ctx.isPointInPath(occluders[k].geom.pixelPath2D, px, py)) return false
+    }
+    return true
+  }
+
+  // First try the exact centerlines so symmetric frame cutouts (e.g. Frame & Arch, Frame & Pill)
+  // keep their '+' button strictly aligned with the center of the layout.
+  const midPxX = pb.x + pb.width / 2
+  const midPxY = pb.y + pb.height / 2
+  const LINE_STEPS = 80
+
+  const findLongestVisibleMid = (horizontal: boolean): { px: number; py: number; span: number } | null => {
+    let bestStart = -1
+    let bestLen = 0
+    let curStart = -1
+    let curLen = 0
+    for (let s = 0; s <= LINE_STEPS; s++) {
+      const t = s / LINE_STEPS
+      const px = horizontal ? pb.x + t * pb.width : midPxX
+      const py = horizontal ? midPxY : pb.y + t * pb.height
+      if (isVisiblePt(px, py)) {
+        if (curStart === -1) curStart = s
+        curLen++
+        if (curLen > bestLen) {
+          bestLen = curLen
+          bestStart = curStart
+        }
+      } else {
+        curStart = -1
+        curLen = 0
+      }
+    }
+    if (bestStart === -1 || bestLen === 0) return null
+    const midIdx = bestStart + (bestLen - 1) / 2
+    const tMid = midIdx / LINE_STEPS
+    const totalSpan = horizontal ? pb.width : pb.height
+    return {
+      px: horizontal ? pb.x + tMid * pb.width : midPxX,
+      py: horizontal ? midPxY : pb.y + tMid * pb.height,
+      span: (bestLen / (LINE_STEPS + 1)) * totalSpan,
+    }
+  }
+
+  const bestVert = findLongestVisibleMid(false)
+  const bestHoriz = findLongestVisibleMid(true)
+  const minClearance = Math.min(pb.width, pb.height) * 0.14
+
+  if (bestVert && bestVert.span >= minClearance && (!bestHoriz || bestVert.span >= bestHoriz.span)) {
+    return {
+      x: (bestVert.px / Math.max(1, collageWidth)) * 100,
+      y: (bestVert.py / Math.max(1, collageHeight)) * 100,
+    }
+  }
+  if (bestHoriz && bestHoriz.span >= minClearance) {
+    return {
+      x: (bestHoriz.px / Math.max(1, collageWidth)) * 100,
+      y: (bestHoriz.py / Math.max(1, collageHeight)) * 100,
+    }
+  }
+
+  // Fallback for diagonal/asymmetric overlaps (e.g. tilted cards, quads + circle, petals)
+  const N = 29
+  const stepX = pb.width / (N - 1)
+  const stepY = pb.height / (N - 1)
+  const visible = new Uint8Array(N * N)
+
+  for (let gy = 0; gy < N; gy++) {
+    const py = pb.y + gy * stepY
+    for (let gx = 0; gx < N; gx++) {
+      if (isVisiblePt(pb.x + gx * stepX, py)) visible[gy * N + gx] = 1
+    }
+  }
+
+  // Approximate Euclidean distance (in collage pixels) from each visible sample to nearest edge/occluder
+  const dist = new Float32Array(N * N)
+  const INF = 1e9
+  const diag = Math.hypot(stepX, stepY)
+  for (let gy = 0; gy < N; gy++) {
+    for (let gx = 0; gx < N; gx++) {
+      const i = gy * N + gx
+      if (!visible[i] || gx === 0 || gy === 0 || gx === N - 1 || gy === N - 1) {
+        dist[i] = 0
+      } else {
+        dist[i] = INF
+      }
+    }
+  }
+
+  for (let gy = 1; gy < N; gy++) {
+    for (let gx = 1; gx < N - 1; gx++) {
+      const i = gy * N + gx
+      if (dist[i] === 0) continue
+      dist[i] = Math.min(
+        dist[i],
+        dist[i - 1] + stepX,
+        dist[i - N] + stepY,
+        dist[i - N - 1] + diag,
+        dist[i - N + 1] + diag,
+      )
+    }
+  }
+  for (let gy = N - 2; gy >= 0; gy--) {
+    for (let gx = N - 2; gx >= 1; gx--) {
+      const i = gy * N + gx
+      if (dist[i] === 0) continue
+      dist[i] = Math.min(
+        dist[i],
+        dist[i + 1] + stepX,
+        dist[i + N] + stepY,
+        dist[i + N + 1] + diag,
+        dist[i + N - 1] + diag,
+      )
+    }
+  }
+
+  let bestScore = -1
+  let bestX = fallback.x
+  let bestY = fallback.y
+  const mid = (N - 1) / 2
+
+  for (let gy = 0; gy < N; gy++) {
+    for (let gx = 0; gx < N; gx++) {
+      const i = gy * N + gx
+      if (!visible[i]) continue
+      const clearance = dist[i]
+      // Tiny horizontal/center tie-breaker keeps symmetric layouts perfectly centered
+      const centerDistX = Math.abs(gx - mid) * stepX
+      const centerDistY = Math.abs(gy - mid) * stepY
+      const score = clearance - centerDistX * 0.015 - centerDistY * 0.003
+      if (score > bestScore) {
+        bestScore = score
+        bestX = ((pb.x + gx * stepX) / Math.max(1, collageWidth)) * 100
+        bestY = ((pb.y + gy * stepY) / Math.max(1, collageHeight)) * 100
+      }
+    }
+  }
+
+  return bestScore >= 0 ? { x: bestX, y: bestY } : fallback
+}
+
+export function CollageEmptySlotsOverlay({
+  imageBox,
+}: {
+  imageBox: { left: number; top: number; width: number; height: number }
+}) {
+  const collage = useEditorStore((s) => s.collage)
+  const selectedCollageCell = useEditorStore((s) => s.selectedCollageCell)
+  const setCollage = useEditorStore((s) => s.setCollage)
+  const setSelectedCollageCell = useEditorStore((s) => s.setSelectedCollageCell)
+  const setSelectedBackground = useEditorStore((s) => s.setSelectedBackground)
+  const fileInputRef = useRef<HTMLInputElement | null>(null)
+  const uploadCellRef = useRef<number>(0)
+  const commitSeqRef = useRef(0)
+
+  const resolved = useMemo(
+    () => (collage ? resolveTemplateDefinition(collage) : null),
+    [collage],
+  )
+
+  const orderedCells = useMemo(() => {
+    if (!collage || !resolved || resolved.cells.length === 0) return []
+    const deletedSet = new Set(collage.deletedCells ?? [])
+    return resolved.cells
+      .map((cell, index) => ({
+        cell,
+        index,
+        geom: resolveCollageCellGeometry(
+          collage,
+          cell,
+          resolved.cells,
+          resolved.strokeMode,
+          resolved.isStaticTemplate,
+        ),
+      }))
+      .filter(({ index }) => !deletedSet.has(index))
+      .sort((a, b) => (a.cell.zIndex ?? 0) - (b.cell.zIndex ?? 0) || a.index - b.index)
+  }, [collage, resolved])
+
+  const cellAnchors = useMemo(() => {
+    const map = new Map<number, { x: number; y: number }>()
+    if (!collage || orderedCells.length === 0) return map
+    orderedCells.forEach((item, ordIdx) => {
+      map.set(
+        item.index,
+        computeVisibleCellAnchor(orderedCells, ordIdx, collage.width, collage.height),
+      )
+    })
+    return map
+  }, [collage, orderedCells])
+
+  const emptyCells = useMemo(
+    () => (collage ? orderedCells.filter(({ index }) => !collage.photos[index]) : []),
+    [collage, orderedCells],
+  )
+
+  const selectedFilledCell = useMemo(() => {
+    if (!collage || selectedCollageCell === null || !collage.photos[selectedCollageCell]) return null
+    return orderedCells.find(({ index }) => index === selectedCollageCell) ?? null
+  }, [collage, orderedCells, selectedCollageCell])
+
+  if (
+    !collage ||
+    !resolved ||
+    (emptyCells.length === 0 && !selectedFilledCell) ||
+    imageBox.width <= 0 ||
+    imageBox.height <= 0
+  ) {
+    return null
+  }
+
+  const handleFileChange = async (e: ChangeEvent<HTMLInputElement>) => {
+    const rawFiles = e.target.files ? Array.from(e.target.files) : []
+    e.target.value = ''
+    if (rawFiles.length === 0) return
+
+    const imageFiles = rawFiles.filter(isSupportedImageFile)
+    if (imageFiles.length === 0) return
+
+    const loaded = await Promise.all(
+      imageFiles.map(async (file): Promise<CollageCellPhoto | null> => {
+        try {
+          const src = await readFileAsDataUrl(file)
+          if (!src) return null
+          const img = await loadHtmlImage(src)
+          return createCollageCellPhoto(src, img.naturalWidth, img.naturalHeight, 'cover')
+        } catch {
+          return null
+        }
+      }),
+    )
+    const valid = loaded.filter((p): p is CollageCellPhoto => p !== null)
+    if (valid.length === 0) return
+
+    const latestCollage = useEditorStore.getState().collage
+    if (!latestCollage) return
+    const latestResolved = resolveTemplateDefinition(latestCollage)
+    const total = latestResolved.cells.length
+    if (total === 0) return
+
+    const startCellIndex = Math.min(total - 1, Math.max(0, uploadCellRef.current))
+    const nextPhotos = { ...latestCollage.photos }
+    nextPhotos[startCellIndex] = valid[0]
+
+    if (valid.length > 1) {
+      const deletedSet = new Set(latestCollage.deletedCells ?? [])
+      const remainingIndices: number[] = []
+      for (let i = 0; i < total; i++) {
+        if (i !== startCellIndex && !deletedSet.has(i) && !nextPhotos[i]) {
+          remainingIndices.push(i)
+        }
+      }
+      const visibleFallback: number[] = []
+      for (let i = 1; i <= total; i++) {
+        const idx = (startCellIndex + i) % total
+        if (!deletedSet.has(idx)) visibleFallback.push(idx)
+      }
+      let cursor = 0
+      let fallback = 0
+      for (let i = 1; i < valid.length; i++) {
+        if (cursor < remainingIndices.length) {
+          nextPhotos[remainingIndices[cursor++]] = valid[i]
+        } else if (visibleFallback.length > 0) {
+          nextPhotos[visibleFallback[fallback % visibleFallback.length]] = valid[i]
+          fallback++
+        }
+      }
+    }
+
+    setSelectedBackground(false)
+    setSelectedCollageCell(startCellIndex)
+    const nextCollage = { ...latestCollage, photos: nextPhotos }
+    const seq = ++commitSeqRef.current
+    void renderCollageImage(nextCollage).then((rendered) => {
+      if (seq !== commitSeqRef.current) return
+      setCollage(nextCollage, rendered, true)
+    })
+  }
+
+  return (
+    <>
+      <input
+        ref={fileInputRef}
+        type="file"
+        accept={IMAGE_FILE_ACCEPT}
+        multiple
+        onChange={(e) => {
+          void handleFileChange(e)
+        }}
+        className="hidden"
+      />
+      {selectedFilledCell && (
+        <svg
+          viewBox="0 0 100 100"
+          preserveAspectRatio="none"
+          style={{
+            left: imageBox.left,
+            top: imageBox.top,
+            width: imageBox.width,
+            height: imageBox.height,
+          }}
+          className="pointer-events-none absolute z-15"
+        >
+          <path
+            d={selectedFilledCell.geom.overlayPathD}
+            fill="none"
+            stroke="#0d9488"
+            strokeWidth={2}
+            vectorEffect="non-scaling-stroke"
+          />
+        </svg>
+      )}
+      <div
+        style={{
+          left: imageBox.left,
+          top: imageBox.top,
+          width: imageBox.width,
+          height: imageBox.height,
+        }}
+        className="pointer-events-none absolute z-15"
+      >
+        {emptyCells.map(({ index, geom }) => {
+          const anchor = cellAnchors.get(index)
+          const cx = anchor?.x ?? geom.overlayBBox.x + geom.overlayBBox.width / 2
+          const cy = anchor?.y ?? geom.overlayBBox.y + geom.overlayBBox.height / 2
+          const cellMinPx = Math.min(
+            (geom.overlayBBox.width / 100) * imageBox.width,
+            (geom.overlayBBox.height / 100) * imageBox.height,
+          )
+          const sizePx = Math.min(36, Math.max(22, Math.round(cellMinPx * 0.28)))
+
+          return (
+            <button
+              key={`empty-plus-${index}`}
+              type="button"
+              tabIndex={-1}
+              aria-label={`Add photo to slot ${index + 1}`}
+              onPointerDown={(e) => e.stopPropagation()}
+              onClick={(e) => {
+                e.stopPropagation()
+                uploadCellRef.current = index
+                fileInputRef.current?.click()
+              }}
+              style={{
+                left: `${cx}%`,
+                top: `${cy}%`,
+                width: sizePx,
+                height: sizePx,
+              }}
+              className="pointer-events-auto absolute flex -translate-x-1/2 -translate-y-1/2 cursor-pointer items-center justify-center rounded-full bg-slate-300/95 text-white shadow-sm transition-transform before:absolute before:-inset-2 before:content-[''] hover:scale-110 hover:bg-teal-600 dark:bg-slate-500/90"
+            >
+              <Plus
+                style={{
+                  width: Math.round(sizePx * 0.52),
+                  height: Math.round(sizePx * 0.52),
+                }}
+                strokeWidth={2.5}
+              />
+            </button>
+          )
+        })}
+      </div>
+    </>
+  )
+}
+
 export function CollageCanvasOverlay({
   imageBox,
   scale,
@@ -220,6 +625,18 @@ export function CollageCanvasOverlay({
       .filter(({ index }) => !deletedSet.has(index))
       .sort((a, b) => (a.cell.zIndex ?? 0) - (b.cell.zIndex ?? 0) || a.index - b.index)
   }, [collage, resolved])
+
+  const cellAnchors = useMemo(() => {
+    const map = new Map<number, { x: number; y: number }>()
+    if (!collage || orderedCells.length === 0) return map
+    orderedCells.forEach((item, ordIdx) => {
+      map.set(
+        item.index,
+        computeVisibleCellAnchor(orderedCells, ordIdx, collage.width, collage.height),
+      )
+    })
+    return map
+  }, [collage, orderedCells])
 
   const orderedCellsRef = useRef(orderedCells)
   useEffect(() => {
@@ -380,21 +797,27 @@ export function CollageCanvasOverlay({
     const valid = loaded.filter((p): p is CollageCellPhoto => p !== null)
     if (valid.length === 0) return
 
-    const nextPhotos = { ...collage.photos }
-    const total = resolved.cells.length
-    nextPhotos[startCellIndex] = valid[0]
+    const latestCollage = useEditorStore.getState().collage
+    if (!latestCollage) return
+    const latestResolved = resolveTemplateDefinition(latestCollage)
+    const total = latestResolved.cells.length
+    if (total === 0) return
+
+    const safeStart = Math.min(total - 1, Math.max(0, startCellIndex))
+    const nextPhotos = { ...latestCollage.photos }
+    nextPhotos[safeStart] = valid[0]
 
     if (valid.length > 1) {
-      const deletedSet = new Set(collage.deletedCells ?? [])
+      const deletedSet = new Set(latestCollage.deletedCells ?? [])
       const remainingIndices: number[] = []
       for (let i = 0; i < total; i++) {
-        if (i !== startCellIndex && !deletedSet.has(i) && !nextPhotos[i]) {
+        if (i !== safeStart && !deletedSet.has(i) && !nextPhotos[i]) {
           remainingIndices.push(i)
         }
       }
       const visibleFallback = []
       for (let i = 1; i <= total; i++) {
-        const idx = (startCellIndex + i) % total
+        const idx = (safeStart + i) % total
         if (!deletedSet.has(idx)) visibleFallback.push(idx)
       }
       let cursor = 0
@@ -409,16 +832,16 @@ export function CollageCanvasOverlay({
       }
     }
 
-    setSelectedCollageCell(startCellIndex)
-    commitCollageRender({ ...collage, photos: nextPhotos }, true, true)
+    setSelectedCollageCell(safeStart)
+    commitCollageRender({ ...latestCollage, photos: nextPhotos }, true, true)
   }
 
   const handleFileChange = (e: ChangeEvent<HTMLInputElement>) => {
-    const files = e.target.files
-    if (files && files.length > 0) {
-      void applyCellFiles(files, uploadCellRef.current)
-    }
+    const rawFiles = e.target.files ? Array.from(e.target.files) : []
     e.target.value = ''
+    if (rawFiles.length > 0) {
+      void applyCellFiles(rawFiles, uploadCellRef.current)
+    }
   }
 
   const updateGhostPosition = (clientX: number, clientY: number) => {
@@ -837,8 +1260,9 @@ export function CollageCanvasOverlay({
           {orderedCells
             .filter(({ index }) => index === highlightedDropCell)
             .map(({ index, geom }) => {
-              const cx = geom.overlayBBox.x + geom.overlayBBox.width / 2
-              const cy = geom.overlayBBox.y + geom.overlayBBox.height / 2
+              const anchor = cellAnchors.get(index)
+              const cx = anchor?.x ?? geom.overlayBBox.x + geom.overlayBBox.width / 2
+              const cy = anchor?.y ?? geom.overlayBBox.y + geom.overlayBBox.height / 2
               const label =
                 pointerSwapTarget !== null
                   ? collage.photos[index]
@@ -886,8 +1310,9 @@ export function CollageCanvasOverlay({
         {orderedCells.map(({ index, geom }) => {
           if (collage.photos[index] || highlightedDropCell === index) return null
           const isActive = hoveredCell === index || activeIndex === index
-          const cx = geom.overlayBBox.x + geom.overlayBBox.width / 2
-          const cy = geom.overlayBBox.y + geom.overlayBBox.height / 2
+          const anchor = cellAnchors.get(index)
+          const cx = anchor?.x ?? geom.overlayBBox.x + geom.overlayBBox.width / 2
+          const cy = anchor?.y ?? geom.overlayBBox.y + geom.overlayBBox.height / 2
           const cellMinPx = Math.min(
             (geom.overlayBBox.width / 100) * imageBox.width,
             (geom.overlayBBox.height / 100) * imageBox.height,
@@ -900,7 +1325,9 @@ export function CollageCanvasOverlay({
               type="button"
               tabIndex={-1}
               aria-label={`Add photo to slot ${index + 1}`}
-              onClick={() => {
+              onPointerDown={(e) => e.stopPropagation()}
+              onClick={(e) => {
+                e.stopPropagation()
                 uploadCellRef.current = index
                 fileInputRef.current?.click()
               }}
@@ -910,7 +1337,7 @@ export function CollageCanvasOverlay({
                 width: sizePx,
                 height: sizePx,
               }}
-              className={`pointer-events-auto absolute flex -translate-x-1/2 -translate-y-1/2 cursor-pointer items-center justify-center rounded-full shadow-sm transition-transform hover:scale-110 ${
+              className={`pointer-events-auto absolute flex -translate-x-1/2 -translate-y-1/2 cursor-pointer items-center justify-center rounded-full shadow-sm transition-transform before:absolute before:-inset-2 before:content-[''] hover:scale-110 ${
                 isActive
                   ? 'bg-teal-600 text-white'
                   : 'bg-slate-300/95 text-white hover:bg-teal-600 dark:bg-slate-500/90'

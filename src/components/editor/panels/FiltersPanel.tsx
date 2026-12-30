@@ -342,9 +342,14 @@ export function FiltersPanel({
           <div className="flex items-center gap-1.5">
             <span className="text-xs font-bold text-slate-800 dark:text-slate-100">Filters</span>
             {selectedCellPhoto && selectedCollageCell !== null && (
-              <span className="rounded-full bg-teal-50 px-1.5 py-0.5 text-[9.5px] font-semibold text-teal-700 dark:bg-teal-500/15 dark:text-teal-300">
-                {isEditingCell ? `#${selectedCollageCell + 1}` : 'All'}
-              </span>
+              <button
+                type="button"
+                onClick={() => setApplyScope((prev) => (prev === 'cell' ? 'all' : 'cell'))}
+                title="Switch between selected photo and whole canvas"
+                className="cursor-pointer rounded-full bg-teal-50 px-2 py-0.5 text-[10px] font-semibold text-teal-700 transition hover:bg-teal-100 dark:bg-teal-500/15 dark:text-teal-300"
+              >
+                {isEditingCell ? `Photo #${selectedCollageCell + 1}` : 'All'}
+              </button>
             )}
           </div>
           <button

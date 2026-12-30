@@ -163,6 +163,12 @@ export function EditorSidebar({
 
   const promptOpen = showUploadPrompt && !image
 
+  const closeMobilePanelOnly = () => {
+    if (typeof window !== 'undefined' && window.innerWidth < 768) {
+      setCollapsed(true)
+    }
+  }
+
   return (
     <aside className="relative flex w-full min-w-0 max-w-full shrink-0 flex-col-reverse overflow-hidden bg-transparent md:h-auto md:w-auto md:overflow-visible md:flex-row md:border-r md:border-slate-200 md:bg-white dark:md:border-slate-800 dark:md:bg-[#161922]">
       {/* Navigation Rail: horizontal scrollable bottom bar (5 visible at once) on mobile, vertical left rail on tablet/desktop */}
@@ -600,11 +606,11 @@ export function EditorSidebar({
               ) : cellAdjustPanelOpen ? (
                 <CellAdjustPanel />
               ) : activeTab === 'crop' ? (
-                <CropPanel onCloseMobilePanel={() => setCollapsed(true)} />
+                <CropPanel onCloseMobilePanel={closeMobilePanelOnly} />
               ) : activeTab === 'adjust' ? (
-                <AdjustmentsPanel onCloseMobilePanel={() => setCollapsed(true)} />
+                <AdjustmentsPanel onCloseMobilePanel={closeMobilePanelOnly} />
               ) : activeTab === 'filters' ? (
-                <FiltersPanel onCloseMobilePanel={() => setCollapsed(true)} />
+                <FiltersPanel onCloseMobilePanel={closeMobilePanelOnly} />
               ) : activeTab === 'frames' ? (
                 <FramesPanel />
               ) : activeTab === 'text' ? (
@@ -614,7 +620,7 @@ export function EditorSidebar({
               ) : activeTab === 'templates' ? (
                 <TemplatesPanel
                   mobileSection={mobileTemplatesTab}
-                  onTemplateAppliedMobile={() => setCollapsed(true)}
+                  onTemplateAppliedMobile={closeMobilePanelOnly}
                 />
               ) : activeTab === 'background' ? (
                 <BackgroundPanel />
