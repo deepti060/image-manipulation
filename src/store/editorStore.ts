@@ -60,7 +60,6 @@ export type {
 
 type EditorStore = {
   image: ImageState | null
-  imageLoadVersion: number
   collage: CollageState | null
   selectedCollageCell: number | null
   selectedBackground: boolean
@@ -256,7 +255,6 @@ function makeSnapshot(state: EditorStore): EditorSnapshot {
 
 export const useEditorStore = create<EditorStore>((set, get) => ({
   image: null,
-  imageLoadVersion: 0,
   collage: null,
   selectedCollageCell: null,
   selectedBackground: false,
@@ -378,7 +376,6 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
     set((state) => {
       const base = {
         image,
-        imageLoadVersion: state.imageLoadVersion + 1,
         collage: null,
         selectedCollageCell: null,
         selectedBackground: false,

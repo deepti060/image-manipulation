@@ -29,7 +29,6 @@ declare module 'lucide-react' {
   export const CircleHelp: LucideIcon
   export const Cloud: LucideIcon
   export const Crop: LucideIcon
-  export const Copy: LucideIcon
   export const Crown: LucideIcon
   export const Diamond: LucideIcon
   export const Download: LucideIcon

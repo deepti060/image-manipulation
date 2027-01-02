@@ -21,6 +21,7 @@ import {
   Sparkles,
   Sun,
   Triangle,
+  X,
 } from 'lucide-react'
 import { useRef, useState, type ReactNode } from 'react'
 import {
@@ -38,7 +39,6 @@ import {
   type MosaicPattern,
 } from '@/types/editor'
 import { RangeSlider } from '../ui/RangeSlider'
-import { ApplyCancelActions } from '../ui/ApplyCancelActions'
 
 type SliderField = {
   key: Exclude<keyof ImageAdjustments, 'invert' | 'straighten'>
@@ -605,15 +605,23 @@ export function AdjustmentsPanel({
   const renderInlineActions = (count: number, onResetSection: () => void) => {
     if (count <= 0) return null
     return (
-      <ApplyCancelActions
-        presentation="buttons"
-        className="mt-1 border-t border-slate-200/70 pt-2.5 dark:border-slate-800/80"
-        onApply={() => void handleApply()}
-        applyDisabled={applying}
-        applyLabel="Apply adjustments"
-        applyText={applying ? 'Applying...' : 'Apply'}
-        onCancel={onResetSection}
-      />
+      <div className="mt-1 grid grid-cols-2 gap-2 border-t border-slate-200/70 pt-2.5 dark:border-slate-800/80">
+        <button
+          type="button"
+          disabled={applying}
+          onClick={handleApply}
+          className="cursor-pointer rounded-lg bg-teal-600 px-3 py-1.5 text-xs font-semibold text-white shadow-xs transition hover:bg-teal-700 disabled:opacity-60"
+        >
+          {applying ? 'Applying...' : 'Apply'}
+        </button>
+        <button
+          type="button"
+          onClick={onResetSection}
+          className="cursor-pointer rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+        >
+          Cancel
+        </button>
+      </div>
     )
   }
 
@@ -667,8 +675,10 @@ export function AdjustmentsPanel({
         )}
 
         {/* Header: × Reset/Cancel | Active Tool Name | ✓ Apply */}
-        <ApplyCancelActions
-            onCancel={() => {
+        <div className="flex items-center justify-between px-0.5">
+          <button
+            type="button"
+            onClick={() => {
               if (mobileAdjKey === 'mosaic') {
                 triggerMosaicCancel()
                 setIsMosaicMode(false)
@@ -693,33 +703,18 @@ export function AdjustmentsPanel({
                 onCloseMobilePanel?.()
               }
             }}
-            cancelLabel={
-              mobileAdjKey === 'mosaic' ||
-              mobileAdjKey === 'cutout' ||
-              mobileAdjKey === 'focus-blur'
+            aria-label={
+              mobileAdjKey === 'mosaic' || mobileAdjKey === 'cutout' || mobileAdjKey === 'focus-blur'
                 ? 'Cancel tool'
                 : activeMobileField &&
                     activeAdjustments[activeMobileField.key] !== activeMobileField.defaultValue
                   ? 'Reset current adjustment'
                   : 'Close adjust panel'
             }
-            onApply={() => {
-              if (mobileAdjKey === 'mosaic') triggerMosaicApply()
-              else if (mobileAdjKey === 'cutout') triggerCutoutApply()
-              else if (mobileAdjKey === 'focus-blur') triggerBlurApply()
-              else void handleApply()
-            }}
-            applyDisabled={
-              mobileAdjKey === 'mosaic'
-                ? !mosaicHasStrokes
-                : mobileAdjKey === 'cutout'
-                  ? !cutoutHasStrokes
-                  : mobileAdjKey === 'focus-blur'
-                    ? blurIntensity <= 0 || applying
-                    : totalAdjCount === 0 || applying
-            }
-            applyLabel="Apply adjustment"
+            className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-full text-slate-500 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"
           >
+            <X className="h-4 w-4" />
+          </button>
           <span className="text-xs font-bold text-slate-800 dark:text-slate-100">
             {mobileAdjKey === 'mosaic'
               ? 'Mosaic'
@@ -729,7 +724,29 @@ export function AdjustmentsPanel({
                   ? 'Focus Blur'
                   : activeMobileField?.label}
           </span>
-        </ApplyCancelActions>
+          <button
+            type="button"
+            disabled={
+              mobileAdjKey === 'mosaic'
+                ? !mosaicHasStrokes
+                : mobileAdjKey === 'cutout'
+                  ? !cutoutHasStrokes
+                  : mobileAdjKey === 'focus-blur'
+                    ? blurIntensity <= 0
+                    : totalAdjCount === 0 || applying
+            }
+            onClick={() => {
+              if (mobileAdjKey === 'mosaic') triggerMosaicApply()
+              else if (mobileAdjKey === 'cutout') triggerCutoutApply()
+              else if (mobileAdjKey === 'focus-blur') triggerBlurApply()
+              else void handleApply()
+            }}
+            aria-label="Apply adjustment"
+            className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-full bg-teal-600 text-white transition hover:bg-teal-700 disabled:opacity-35"
+          >
+            <Check className="h-4 w-4" />
+          </button>
+        </div>
 
         {/* Active Control (Single slider, Focus Blur, Mosaic, or Cutout) */}
         {mobileAdjKey === 'focus-blur' ? (
@@ -1307,15 +1324,23 @@ export function AdjustmentsPanel({
           onReset={() => setMosaicBrushSize(24)}
         />
 
-        <ApplyCancelActions
-          presentation="buttons"
-          className="pt-0.5 [&>button]:py-2"
-          onApply={triggerMosaicApply}
-          applyDisabled={!mosaicHasStrokes}
-          applyLabel="Apply mosaic"
-          onCancel={triggerMosaicCancel}
-          cancelLabel="Cancel mosaic"
-        />
+        <div className="grid grid-cols-2 gap-2 pt-0.5">
+          <button
+            type="button"
+            disabled={!mosaicHasStrokes}
+            onClick={triggerMosaicApply}
+            className="cursor-pointer rounded-lg bg-teal-600 px-3 py-2 text-xs font-semibold text-white shadow-xs transition hover:bg-teal-700 disabled:cursor-not-allowed disabled:opacity-40"
+          >
+            Apply
+          </button>
+          <button
+            type="button"
+            onClick={triggerMosaicCancel}
+            className="cursor-pointer rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+          >
+            Cancel
+          </button>
+        </div>
       </SectionCard>
 
       {/* Image Cutout */}
@@ -1451,15 +1476,23 @@ export function AdjustmentsPanel({
           <Eye className="h-3.5 w-3.5" />
         </button>
 
-        <ApplyCancelActions
-          presentation="buttons"
-          className="pt-0.5 [&>button]:py-2"
-          onApply={triggerCutoutApply}
-          applyDisabled={!cutoutHasStrokes}
-          applyLabel="Apply image cutout"
-          onCancel={triggerCutoutCancel}
-          cancelLabel="Cancel image cutout"
-        />
+        <div className="grid grid-cols-2 gap-2 pt-0.5">
+          <button
+            type="button"
+            disabled={!cutoutHasStrokes}
+            onClick={triggerCutoutApply}
+            className="cursor-pointer rounded-lg bg-teal-600 px-3 py-2 text-xs font-semibold text-white shadow-xs transition hover:bg-teal-700 disabled:cursor-not-allowed disabled:opacity-40"
+          >
+            Apply
+          </button>
+          <button
+            type="button"
+            onClick={triggerCutoutCancel}
+            className="cursor-pointer rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+          >
+            Cancel
+          </button>
+        </div>
       </SectionCard>
       </div>
     </div>

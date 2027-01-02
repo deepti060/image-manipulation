@@ -19,10 +19,9 @@ import {
   X,
 } from 'lucide-react'
 import Link from 'next/link'
-import { useEffect, useRef, useState, type CSSProperties } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { ThemeToggle } from '@/components/ThemeToggle'
 import { useEditorStore } from '@/store/editorStore'
-import { DEFAULT_ADJUSTMENTS, DEFAULT_FILTER, DEFAULT_FRAME } from '@/types/editor'
 import type { EditorTab } from '@/types/editor'
 import { AdjustmentsPanel } from './panels/AdjustmentsPanel'
 import { BackgroundPanel } from './panels/BackgroundPanel'
@@ -115,14 +114,9 @@ export function EditorSidebar({
 }: EditorSidebarProps) {
   const image = useEditorStore((s) => s.image)
   const collage = useEditorStore((s) => s.collage)
-  const imageLoadVersion = useEditorStore((s) => s.imageLoadVersion)
   const selectedCollageCell = useEditorStore((s) => s.selectedCollageCell)
   const activeTab = useEditorStore((s) => s.activeTab)
   const setActiveTab = useEditorStore((s) => s.setActiveTab)
-  const commitState = useEditorStore((s) => s.commitState)
-  const setSelectedCollageCell = useEditorStore((s) => s.setSelectedCollageCell)
-  const setCollageZoomEditCell = useEditorStore((s) => s.setCollageZoomEditCell)
-  const setTemplatePhotoEditMode = useEditorStore((s) => s.setTemplatePhotoEditMode)
   const shadowsPanelOpen = useEditorStore((s) => s.shadowsPanelOpen)
   const setShadowsPanelOpen = useEditorStore((s) => s.setShadowsPanelOpen)
   const textEffectsPanelOpen = useEditorStore((s) => s.textEffectsPanelOpen)
@@ -131,15 +125,12 @@ export function EditorSidebar({
   const setCellAdjustPanelOpen = useEditorStore((s) => s.setCellAdjustPanelOpen)
   const [collapsed, setCollapsed] = useState(false)
   const [mobileExpanded, setMobileExpanded] = useState(false)
-  const [panelWidth, setPanelWidth] = useState(276)
   const [mobileCollageTab, setMobileCollageTab] = useState<MobileCollageDrawerTab>('layouts')
-  const [mobileTemplatesTab, setMobileTemplatesTab] = useState<MobileTemplatesDrawerTab>('edit')
+  const [mobileTemplatesTab, setMobileTemplatesTab] = useState<MobileTemplatesDrawerTab>('browse')
   const [showUploadPrompt, setShowUploadPrompt] = useState(false)
   const [showCollageConfirm, setShowCollageConfirm] = useState(false)
   const [mobileToolsDropdownOpen, setMobileToolsDropdownOpen] = useState(true)
   const navBtnRefs = useRef<Partial<Record<EditorTab, HTMLButtonElement | null>>>({})
-  const lastImageLoadVersionRef = useRef(imageLoadVersion)
-  const panelRef = useRef<HTMLDivElement | null>(null)
 
   const hideMobileMainRail = Boolean(
     image &&
@@ -159,13 +150,6 @@ export function EditorSidebar({
   }, [activeTab])
 
   useEffect(() => {
-    if (lastImageLoadVersionRef.current === imageLoadVersion) return
-    lastImageLoadVersionRef.current = imageLoadVersion
-    setMobileTemplatesTab('browse')
-    if (activeTab === 'templates') setCollapsed(false)
-  }, [activeTab, imageLoadVersion])
-
-  useEffect(() => {
     if (!showUploadPrompt) return
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') setShowUploadPrompt(false)
@@ -176,9 +160,6 @@ export function EditorSidebar({
 
   const activeTabMeta = NAV_TABS.find((t) => t.id === activeTab) ?? NAV_TABS[0]
   const ActiveIcon = activeTabMeta.Icon
-  const visibleNavTabs = activeTab === 'templates' || activeTab === 'collage'
-    ? NAV_TABS.filter((tab) => tab.id !== 'adjust')
-    : NAV_TABS
 
   const promptOpen = showUploadPrompt && !image
 
@@ -197,7 +178,7 @@ export function EditorSidebar({
           hideMobileMainRail ? 'hidden' : 'flex'
         }`}
       >
-        {visibleNavTabs.map(({ id, label, Icon }) => {
+        {NAV_TABS.map(({ id, label, Icon }) => {
           const isTabActive = activeTab === id && !collapsed
           return (
             <button
@@ -322,7 +303,7 @@ export function EditorSidebar({
 
               {mobileToolsDropdownOpen && (
                 <div className="flex flex-col gap-0.5 pl-2">
-                  {visibleNavTabs.map(({ id, label, description, Icon }) => {
+                  {NAV_TABS.map(({ id, label, description, Icon }) => {
                     const isSelected = activeTab === id
                     return (
                       <button
@@ -385,13 +366,11 @@ export function EditorSidebar({
       {/* Active Tool Panel Drawer: bottom sheet on mobile, fixed side panel on md+ */}
       {(!collapsed || shadowsPanelOpen || textEffectsPanelOpen || cellAdjustPanelOpen) && (
         <div
-          ref={panelRef}
-          style={{ '--editor-panel-width': `${panelWidth}px` } as CSSProperties}
           className={`${
             !image && activeTab !== 'collage' && activeTab !== 'templates' && activeTab !== 'background'
               ? 'hidden md:flex'
               : 'flex'
-          } ${hideMobileMainRail ? 'pb-[62px] md:pb-0' : ''} relative w-full min-w-0 max-w-full flex-col overflow-hidden rounded-t-2xl border-t border-slate-200/90 bg-white shadow-[0_-8px_28px_rgba(15,23,42,0.08)] dark:border-slate-800 dark:bg-[#161922] dark:shadow-[0_-8px_28px_rgba(0,0,0,0.45)] md:h-auto md:max-h-none md:w-[var(--editor-panel-width)] md:rounded-none md:border-t-0 md:shadow-none dark:md:shadow-none`}
+          } ${hideMobileMainRail ? 'pb-[62px] md:pb-0' : ''} w-full min-w-0 max-w-full flex-col overflow-hidden rounded-t-2xl border-t border-slate-200/90 bg-white shadow-[0_-8px_28px_rgba(15,23,42,0.08)] dark:border-slate-800 dark:bg-[#161922] dark:shadow-[0_-8px_28px_rgba(0,0,0,0.45)] md:h-auto md:max-h-none md:w-[276px] md:rounded-none md:border-t-0 md:shadow-none dark:md:shadow-none lg:w-[316px]`}
         >
           {/* Mobile Bottom-Sheet Header */}
           {(image || activeTab === 'collage' || activeTab === 'templates' || activeTab === 'background') &&
@@ -641,10 +620,7 @@ export function EditorSidebar({
               ) : activeTab === 'templates' ? (
                 <TemplatesPanel
                   mobileSection={mobileTemplatesTab}
-                  onSectionChange={(section) => {
-                    setMobileTemplatesTab(section)
-                    setCollapsed(false)
-                  }}
+                  onTemplateAppliedMobile={closeMobilePanelOnly}
                 />
               ) : activeTab === 'background' ? (
                 <BackgroundPanel />
@@ -653,28 +629,6 @@ export function EditorSidebar({
               )}
             </div>
           </div>
-          <div
-            role="separator"
-            aria-label="Resize editor sidebar"
-            aria-orientation="vertical"
-            aria-valuemin={220}
-            aria-valuemax={420}
-            aria-valuenow={panelWidth}
-            title="Drag to resize sidebar"
-            onPointerDown={(e) => e.currentTarget.setPointerCapture(e.pointerId)}
-            onPointerMove={(e) => {
-              if (!e.currentTarget.hasPointerCapture(e.pointerId)) return
-              const panelLeft = panelRef.current?.getBoundingClientRect().left
-              if (panelLeft === undefined) return
-              setPanelWidth(Math.max(220, Math.min(420, Math.round(e.clientX - panelLeft))))
-            }}
-            onPointerUp={(e) => {
-              if (e.currentTarget.hasPointerCapture(e.pointerId)) {
-                e.currentTarget.releasePointerCapture(e.pointerId)
-              }
-            }}
-            className="absolute top-0 right-0 z-20 hidden h-full w-1 touch-none cursor-col-resize bg-transparent transition-colors hover:bg-teal-500/45 active:bg-teal-500/60 md:block"
-          />
         </div>
       )}
 
@@ -762,21 +716,6 @@ export function EditorSidebar({
         onCancel={() => setShowCollageConfirm(false)}
         onConfirm={() => {
           setShowCollageConfirm(false)
-          commitState({
-            image: null,
-            collage: null,
-            texts: [],
-            textGraphics: [],
-            shapes: [],
-            overlayImages: [],
-            ungroupedGroupIds: [],
-            adjustments: { ...DEFAULT_ADJUSTMENTS },
-            filter: { ...DEFAULT_FILTER },
-            frame: { ...DEFAULT_FRAME },
-          })
-          setSelectedCollageCell(null)
-          setCollageZoomEditCell(null)
-          setTemplatePhotoEditMode(false)
           setActiveTab('collage')
           setCollapsed(false)
         }}

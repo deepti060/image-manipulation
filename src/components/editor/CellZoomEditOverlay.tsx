@@ -1,6 +1,6 @@
 'use client'
 
-import { FlipHorizontal2, RotateCw } from 'lucide-react'
+import { Check, FlipHorizontal2, RotateCw, X } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   computeCellCoverDrawMetrics,
@@ -11,7 +11,6 @@ import {
 import { useEditorStore } from '@/store/editorStore'
 import type { CollageCellPhoto } from '@/types/editor'
 import { buildSvgImageAttrs } from './CollageCanvasOverlay'
-import { ApplyCancelActions } from './ui/ApplyCancelActions'
 
 type CellZoomEditOverlayProps = {
   imageBox: { left: number; top: number; width: number; height: number }
@@ -348,14 +347,25 @@ export function CellZoomEditOverlay({ imageBox }: CellZoomEditOverlayProps) {
           <FlipHorizontal2 className="h-3.5 w-3.5" />
         </button>
         <span className="h-4 w-px bg-slate-200 dark:bg-slate-700" />
-        <ApplyCancelActions
-          presentation="icons"
-          onCancel={handleCancel}
-          cancelLabel="Cancel zoom (Esc)"
-          onApply={handleDone}
-          applyDisabled={saving}
-          applyLabel="Apply zoom (Enter)"
-        />
+        <button
+          type="button"
+          title="Cancel (Esc)"
+          aria-label="Cancel zoom"
+          onClick={handleCancel}
+          className="flex h-6 w-6 cursor-pointer items-center justify-center rounded-full text-slate-500 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-700"
+        >
+          <X className="h-3.5 w-3.5" />
+        </button>
+        <button
+          type="button"
+          disabled={saving}
+          title="Apply (Enter)"
+          aria-label="Apply zoom"
+          onClick={handleDone}
+          className="flex h-6 w-6 cursor-pointer items-center justify-center rounded-full bg-teal-600 text-white hover:bg-teal-700 disabled:opacity-60"
+        >
+          <Check className="h-3.5 w-3.5" />
+        </button>
       </div>
     </>
   )

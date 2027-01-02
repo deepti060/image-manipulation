@@ -8,7 +8,6 @@ import {
   ArrowLeftRight,
   ArrowUp,
   Bold,
-  Copy,
   Crop,
   FlaskConical,
   FlipHorizontal2,
@@ -18,7 +17,6 @@ import {
   Italic,
   Layers,
   LayoutGrid,
-  LayoutTemplate,
   Maximize,
   Minus,
   Minimize,
@@ -28,6 +26,7 @@ import {
   RotateCw,
   Search,
   Shapes,
+  SlidersHorizontal,
   Trash2,
   Type,
   Upload,
@@ -62,7 +61,6 @@ import {
 import { loadHtmlImage } from '@/lib/imageProcessing/transforms'
 import { FONT_FAMILIES } from '@/lib/textTemplates'
 import { useEditorStore } from '@/store/editorStore'
-import { DEFAULT_ADJUSTMENTS, DEFAULT_FILTER, DEFAULT_FRAME } from '@/types/editor'
 import type {
   CollageCellPhoto,
   CollageState,
@@ -77,7 +75,7 @@ export type MobileTemplatesDrawerTab = 'browse' | 'edit' | 'tools'
 
 type TemplatesPanelProps = {
   mobileSection?: MobileTemplatesDrawerTab
-  onSectionChange?: (section: 'browse' | 'edit') => void
+  onTemplateAppliedMobile?: () => void
 }
 
 const EMPTY_OVERLAYS: OverlayImageObject[] = []
@@ -94,6 +92,7 @@ const TEMPLATE_BG_SWATCHES = [
 
 const QUICK_TOOL_LINKS: Array<{ id: EditorTab; label: string; Icon: typeof Crop }> = [
   { id: 'crop', label: 'Crop', Icon: Crop },
+  { id: 'adjust', label: 'Adjust', Icon: SlidersHorizontal },
   { id: 'filters', label: 'Effects', Icon: FlaskConical },
   { id: 'frames', label: 'Frames', Icon: Frame },
   { id: 'text', label: 'Text', Icon: Type },
@@ -147,14 +146,12 @@ function TemplateMiniPreview({ tpl }: { tpl: StaticCollageTemplate }) {
 
 export function TemplatesPanel({
   mobileSection = 'browse',
-  onSectionChange,
+  onTemplateAppliedMobile,
 }: TemplatesPanelProps) {
   const image = useEditorStore((s) => s.image)
   const collage = useEditorStore((s) => s.collage)
   const selectedCollageCell = useEditorStore((s) => s.selectedCollageCell)
   const texts = useEditorStore((s) => s.texts)
-  const textGraphics = useEditorStore((s) => s.textGraphics)
-  const shapes = useEditorStore((s) => s.shapes)
   const textDraft = useEditorStore((s) => s.textDraft)
   const overlayImages = useEditorStore((s) => s.overlayImages) ?? EMPTY_OVERLAYS
   const selectedId = useEditorStore((s) => s.selectedId)
@@ -167,7 +164,6 @@ export function TemplatesPanel({
   const setActiveTab = useEditorStore((s) => s.setActiveTab)
   const setSelectedId = useEditorStore((s) => s.setSelectedId)
   const setSelectedCollageCell = useEditorStore((s) => s.setSelectedCollageCell)
-  const setCollageZoomEditCell = useEditorStore((s) => s.setCollageZoomEditCell)
   const setCollageLivePreview = useEditorStore((s) => s.setCollageLivePreview)
   const collageLivePreview = useEditorStore((s) => s.collageLivePreview)
   const setTemplateLoading = useEditorStore((s) => s.setTemplateLoading)
@@ -182,8 +178,6 @@ export function TemplatesPanel({
   const [searchQuery, setSearchQuery] = useState('')
   const [loadingId, setLoadingId] = useState<string | null>(null)
   const [panelError, setPanelError] = useState<string | null>(null)
-  const [showRemoveTemplateConfirm, setShowRemoveTemplateConfirm] = useState(false)
-  const [canvasBackgroundColor, setCanvasBackgroundColor] = useState('#ffffff')
   const [swapSourceCell, setSwapSourceCell] = useState<number | null>(null)
   const [draggingCell, setDraggingCell] = useState<number | null>(null)
   const [dragOverCell, setDragOverCell] = useState<number | null>(null)
@@ -192,7 +186,6 @@ export function TemplatesPanel({
   const singleFileInputRef = useRef<HTMLInputElement | null>(null)
   const multiFileInputRef = useRef<HTMLInputElement | null>(null)
   const ownTemplateInputRef = useRef<HTMLInputElement | null>(null)
-  const backgroundImageInputRef = useRef<HTMLInputElement | null>(null)
   const overlayImageInputRef = useRef<HTMLInputElement | null>(null)
   const bgImageInputRef = useRef<HTMLInputElement | null>(null)
   const targetCellRef = useRef<number>(0)
@@ -253,11 +246,8 @@ export function TemplatesPanel({
         shapes: [],
         overlayImages: nextElements,
         ungroupedGroupIds: [],
-        adjustments: { ...DEFAULT_ADJUSTMENTS },
-        filter: { ...DEFAULT_FILTER },
-        frame: { ...DEFAULT_FRAME },
       })
-      onSectionChange?.('edit')
+      onTemplateAppliedMobile?.()
     } catch {
       setPanelError(`Could not load “${tpl.label}”. Please try again.`)
       setTemplateLoading(false)
@@ -298,7 +288,7 @@ export function TemplatesPanel({
         },
         Boolean(image),
       )
-      onSectionChange?.('browse')
+      onTemplateAppliedMobile?.()
     } catch {
       setPanelError('Could not open this template image. Try PNG, JPG, SVG, WEBP, or GIF.')
     }
@@ -306,7 +296,7 @@ export function TemplatesPanel({
 
   const handleAddTemplateText = () => {
     const baseImage = image ?? createBlankCanvasImage(1080, 1080, '#ffffff')
-    if (!image) commitState({ image: baseImage })
+    if (!image) loadImage(baseImage, false)
     const nextSize = Math.max(24, Math.round(Math.min(baseImage.width, baseImage.height) * 0.055))
     const boxWidth = Math.min(baseImage.width * 0.78, 420)
     addText({
@@ -325,85 +315,6 @@ export function TemplatesPanel({
       fill: '#1e293b',
       opacity: 100,
       shadow: { ...textDraft.shadow },
-    })
-  }
-
-  const handleDuplicateText = (text: (typeof texts)[number]) => {
-    if (!image) return
-    const maxX = Math.max(0, image.width - text.width)
-    const maxY = Math.max(0, image.height - text.fontSize)
-    addText({
-      ...text,
-      id: `text-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
-      groupId: undefined,
-      groupLabel: undefined,
-      x: Math.min(maxX, Math.max(0, text.x + 24)),
-      y: Math.min(maxY, Math.max(0, text.y + 24)),
-      shadow: { ...text.shadow },
-    })
-  }
-
-  const handleReplaceCanvasBackground = async (e: ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0]
-    e.target.value = ''
-    if (!file) return
-    if (!isSupportedImageFile(file)) {
-      setPanelError(`Unsupported file. Please choose ${SUPPORTED_FORMATS_LABEL}.`)
-      return
-    }
-    try {
-      const src = await readFileAsDataUrl(file)
-      if (!src) throw new Error('Empty image')
-      const loaded = await loadHtmlImage(src)
-      const nextImage = {
-        src,
-        width: Math.max(1, loaded.naturalWidth || 800),
-        height: Math.max(1, loaded.naturalHeight || 800),
-      }
-      const scaleX = nextImage.width / Math.max(1, image?.width ?? nextImage.width)
-      const scaleY = nextImage.height / Math.max(1, image?.height ?? nextImage.height)
-      commitState({
-        image: nextImage,
-        texts: texts.map((item) => ({
-          ...item,
-          x: item.x * scaleX,
-          y: item.y * scaleY,
-          width: item.width * scaleX,
-          fontSize: Math.max(8, Math.round(item.fontSize * scaleY)),
-        })),
-        textGraphics: textGraphics.map((item) => ({
-          ...item,
-          x: item.x * scaleX,
-          y: item.y * scaleY,
-          width: Math.max(20, item.width * scaleX),
-          height: Math.max(20, item.height * scaleY),
-        })),
-        shapes: shapes.map((item) => ({
-          ...item,
-          x: item.x * scaleX,
-          y: item.y * scaleY,
-          width: Math.max(10, item.width * scaleX),
-          height: Math.max(10, item.height * scaleY),
-        })),
-        overlayImages: overlayImages.map((item) => ({
-          ...item,
-          x: item.x * scaleX,
-          y: item.y * scaleY,
-          width: Math.max(16, item.width * scaleX),
-          height: Math.max(16, item.height * scaleY),
-        })),
-      })
-      setCanvasBackgroundColor('#ffffff')
-      setPanelError(null)
-    } catch {
-      setPanelError('Could not replace the background image. Try another image.')
-    }
-  }
-
-  const handleSetCanvasBackgroundColor = () => {
-    if (!image) return
-    commitState({
-      image: createBlankCanvasImage(image.width, image.height, canvasBackgroundColor),
     })
   }
 
@@ -668,7 +579,7 @@ export function TemplatesPanel({
   }
 
   const handleTemplateSlotDragStart = (e: DragEvent<HTMLButtonElement>, idx: number) => {
-    if (!templatePhotoEditMode || !collage?.photos[idx]) {
+    if (!collage?.photos[idx]) {
       e.preventDefault()
       return
     }
@@ -755,29 +666,6 @@ export function TemplatesPanel({
 
   const hasEditableContent = Boolean(activeStaticTpl && collage) || texts.length > 0 || Boolean(image)
 
-  const removeAppliedTemplate = () => {
-    setShowRemoveTemplateConfirm(false)
-    setTemplatePhotoEditMode(false)
-    setSwapSourceCell(null)
-    setSelectedCollageCell(null)
-    setCollageZoomEditCell(null)
-    setSelectedId(null)
-    setActiveTab('templates')
-    commitState({
-      image: null,
-      collage: null,
-      texts: [],
-      textGraphics: [],
-      shapes: [],
-      overlayImages: [],
-      ungroupedGroupIds: [],
-      adjustments: { ...DEFAULT_ADJUSTMENTS },
-      filter: { ...DEFAULT_FILTER },
-      frame: { ...DEFAULT_FRAME },
-    })
-    onSectionChange?.('edit')
-  }
-
   return (
     <div className="flex flex-col gap-3.5">
       <input
@@ -812,13 +700,6 @@ export function TemplatesPanel({
         type="file"
         accept={IMAGE_FILE_ACCEPT}
         onChange={(e) => void handleUploadOwnTemplate(e)}
-        className="hidden"
-      />
-      <input
-        ref={backgroundImageInputRef}
-        type="file"
-        accept={IMAGE_FILE_ACCEPT}
-        onChange={(e) => void handleReplaceCanvasBackground(e)}
         className="hidden"
       />
       <input
@@ -857,11 +738,7 @@ export function TemplatesPanel({
       {/* BROWSE SECTION: Upload Own Template, Search, Categories, Curated Grid */}
       <div
         className={`${
-          !image && mobileSection !== 'browse'
-            ? 'hidden'
-            : mobileSection === 'browse'
-              ? 'flex'
-              : 'hidden md:flex'
+          mobileSection === 'browse' ? 'flex' : 'hidden md:flex'
         } flex-col gap-3`}
       >
         <div className="hidden md:flex md:flex-col md:items-stretch md:gap-2.5">
@@ -960,35 +837,8 @@ export function TemplatesPanel({
         } flex-col gap-3`}
       >
         {!hasEditableContent && (
-          <div className="flex min-h-52 flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-slate-300 bg-slate-50/70 px-4 py-8 text-center dark:border-slate-700 dark:bg-slate-900/40">
-            <LayoutTemplate className="h-7 w-7 text-teal-600 dark:text-teal-400" />
-            <h3 className="text-sm font-semibold text-slate-800 dark:text-slate-100">New blank template</h3>
-            <p className="max-w-xs text-xs text-slate-500 dark:text-slate-400">
-              Start with an empty canvas, then upload a photo or choose a template.
-            </p>
-            <button
-              type="button"
-              onClick={() => ownTemplateInputRef.current?.click()}
-              className="mt-1 flex cursor-pointer items-center gap-1.5 rounded-lg bg-teal-600 px-3 py-2 text-xs font-semibold text-white shadow-xs transition hover:bg-teal-700"
-            >
-              <Upload className="h-3.5 w-3.5" />
-              Upload Photo
-            </button>
-            <button
-              type="button"
-              onClick={handleAddTemplateText}
-              className="mt-1 flex cursor-pointer items-center gap-1.5 rounded-lg border border-teal-200 bg-white px-3 py-2 text-xs font-semibold text-teal-700 transition hover:bg-teal-50 dark:border-teal-700/50 dark:bg-slate-800 dark:text-teal-300"
-            >
-              <Type className="h-3.5 w-3.5" />
-              Start Text-Only
-            </button>
-            <button
-              type="button"
-              onClick={() => onSectionChange?.('browse')}
-              className="cursor-pointer text-xs font-semibold text-teal-700 hover:underline dark:text-teal-300"
-            >
-              Browse Templates
-            </button>
+          <div className="rounded-xl border border-dashed border-slate-200 px-3 py-6 text-center text-xs text-slate-500 dark:border-slate-800 dark:text-slate-400">
+            Select a template or upload an image to edit photos and text.
           </div>
         )}
 
@@ -1022,23 +872,7 @@ export function TemplatesPanel({
                 )}
                 <button
                   type="button"
-                  onClick={() => setShowRemoveTemplateConfirm(true)}
-                  aria-label="Remove template from canvas"
-                  title="Remove template from canvas"
-                  className="flex shrink-0 cursor-pointer items-center gap-1 rounded-md border border-rose-200 bg-white px-1.5 py-1 text-[10px] font-semibold text-rose-700 transition hover:bg-rose-50 dark:border-rose-800/60 dark:bg-slate-800 dark:text-rose-300 dark:hover:bg-rose-950/40"
-                >
-                  <Trash2 className="h-3 w-3" />
-                  Remove
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    const nextMode = !templatePhotoEditMode
-                    if (!nextMode) setSwapSourceCell(null)
-                    setTemplatePhotoEditMode(nextMode)
-                  }}
-                  aria-pressed={templatePhotoEditMode}
-                  title={templatePhotoEditMode ? 'Lock photo movement' : 'Unlock photo and slot movement'}
+                  onClick={() => setTemplatePhotoEditMode(!templatePhotoEditMode)}
                   className={`flex shrink-0 cursor-pointer items-center gap-1 rounded-md px-2 py-1 text-[10px] font-semibold shadow-2xs transition ${
                     templatePhotoEditMode
                       ? 'bg-teal-600 text-white hover:bg-teal-700'
@@ -1046,7 +880,7 @@ export function TemplatesPanel({
                   }`}
                 >
                   <Move className="h-3 w-3" />
-                  <span>{templatePhotoEditMode ? 'Lock Movement' : 'Unlock & Move'}</span>
+                  <span>{templatePhotoEditMode ? 'Done' : 'Adjust & Swap'}</span>
                 </button>
               </div>
             </div>
@@ -1151,7 +985,7 @@ export function TemplatesPanel({
                   <button
                     key={idx}
                     type="button"
-                    draggable={templatePhotoEditMode && Boolean(photo)}
+                    draggable={Boolean(photo)}
                     onDragStart={(e) => handleTemplateSlotDragStart(e, idx)}
                     onDragEnd={() => {
                       setDraggingCell(null)
@@ -1303,7 +1137,7 @@ export function TemplatesPanel({
                         >
                           <RotateCcw className="h-3 w-3" />
                         </button>
-                        {templatePhotoEditMode && visibleTemplateCells.length > 1 && (
+                        {visibleTemplateCells.length > 1 && (
                           <button
                             type="button"
                             onClick={() =>
@@ -1396,52 +1230,7 @@ export function TemplatesPanel({
               <ImagePlus className="h-3.5 w-3.5" />
               <span>Replace All Photos</span>
             </button>
-            <button
-              type="button"
-              onClick={() => overlayImageInputRef.current?.click()}
-              className="flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-teal-200 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-teal-700 transition hover:bg-teal-50 dark:border-teal-800 dark:bg-slate-900 dark:text-teal-300 dark:hover:bg-teal-950/40"
-            >
-              <ImagePlus className="h-3.5 w-3.5" />
-              <span>Add Image</span>
-            </button>
           </div>
-        )}
-
-        {image && !collage && !activeStaticTpl && (
-          <section className="flex flex-col gap-2 rounded-xl border border-slate-200/90 bg-slate-50/70 p-2.5 dark:border-slate-800 dark:bg-slate-900/50">
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-[11px] font-bold text-slate-700 dark:text-slate-200">
-                Canvas Background
-              </span>
-              <button
-                type="button"
-                onClick={() => backgroundImageInputRef.current?.click()}
-                className="cursor-pointer rounded-md border border-slate-200 bg-white px-2 py-1 text-[10px] font-semibold text-slate-700 transition hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
-              >
-                Replace Image
-              </button>
-            </div>
-            <div className="flex items-center gap-2">
-              <label htmlFor="template-canvas-bg-color" className="flex-1 text-[10px] text-slate-500 dark:text-slate-400">
-                Set a solid background color
-              </label>
-              <input
-                id="template-canvas-bg-color"
-                type="color"
-                value={canvasBackgroundColor}
-                aria-label="Canvas background color"
-                onChange={(e) => setCanvasBackgroundColor(e.target.value)}
-                className="h-7 w-8 cursor-pointer rounded border border-slate-300 bg-transparent p-0 dark:border-slate-600"
-              />
-              <button
-                type="button"
-                onClick={handleSetCanvasBackgroundColor}
-                className="cursor-pointer rounded-md bg-teal-600 px-2 py-1.5 text-[10px] font-semibold text-white transition hover:bg-teal-700"
-              >
-                Set Color
-              </button>
-            </div>
-          </section>
         )}
 
         {/* Inline Template Text Layers Editor */}
@@ -1497,18 +1286,6 @@ export function TemplatesPanel({
                           onChange={(e) => updateText(t.id, { fill: e.target.value }, true)}
                           className="h-7 w-7 shrink-0 cursor-pointer rounded border border-slate-200 bg-transparent p-0 dark:border-slate-700"
                         />
-                        <button
-                          type="button"
-                          title="Duplicate text"
-                          aria-label={`Duplicate text ${idx + 1}`}
-                          onClick={(e) => {
-                            e.stopPropagation()
-                            handleDuplicateText(t)
-                          }}
-                          className="flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-md text-slate-500 hover:bg-teal-50 hover:text-teal-700 dark:text-slate-400 dark:hover:bg-teal-950/50 dark:hover:text-teal-300"
-                        >
-                          <Copy className="h-3.5 w-3.5" />
-                        </button>
                         <button
                           type="button"
                           title="Delete text"
@@ -1799,15 +1576,6 @@ export function TemplatesPanel({
           setPendingTemplateSwitch(null)
           if (target) void applyTemplateNow(target)
         }}
-      />
-      <ConfirmDiscardModal
-        open={showRemoveTemplateConfirm}
-        title="Remove template from canvas?"
-        message="This clears the current template and its edits from the canvas. You can undo this action."
-        confirmLabel="Remove template"
-        cancelLabel="Keep template"
-        onCancel={() => setShowRemoveTemplateConfirm(false)}
-        onConfirm={removeAppliedTemplate}
       />
     </div>
   )
