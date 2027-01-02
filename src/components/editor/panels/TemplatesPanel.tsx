@@ -13,6 +13,7 @@ import {
   FlaskConical,
   FlipHorizontal2,
   Frame,
+  ImageOff,
   ImagePlus,
   Italic,
   Layers,
@@ -34,6 +35,7 @@ import {
 } from 'lucide-react'
 import { useMemo, useRef, useState, type ChangeEvent, type DragEvent } from 'react'
 import {
+  materializeTemplateElements,
   materializeTemplateTexts,
   STATIC_COLLAGE_TEMPLATES,
   type StaticCollageTemplate,
@@ -48,7 +50,11 @@ import {
 import {
   COLLAGE_CELL_DRAG_MIME,
   createCollageCellPhoto,
+  deleteCollageCellElement,
+  deleteCollageCellImage,
   extractTemplateDefaultPhotos,
+  getVisibleCollageCellIndices,
+  isCollageCellDeleted,
   renderCollageImage,
   setAllPhotosFitMode,
   swapCollagePhotos,
@@ -188,6 +194,7 @@ export function TemplatesPanel({
   const ownTemplateInputRef = useRef<HTMLInputElement | null>(null)
   const backgroundImageInputRef = useRef<HTMLInputElement | null>(null)
   const overlayImageInputRef = useRef<HTMLInputElement | null>(null)
+  const bgImageInputRef = useRef<HTMLInputElement | null>(null)
   const targetCellRef = useRef<number>(0)
   const sliderSnapshotRef = useRef<EditorSnapshot | null>(null)
   const renderSeqRef = useRef(0)
@@ -236,6 +243,7 @@ export function TemplatesPanel({
       }
       const rendered = await renderCollageImage(nextCollage)
       const nextTexts = materializeTemplateTexts(tpl)
+      const nextElements = materializeTemplateElements(tpl)
       setSelectedCollageCell(0)
       commitState({
         collage: nextCollage,
@@ -243,7 +251,7 @@ export function TemplatesPanel({
         texts: nextTexts,
         textGraphics: [],
         shapes: [],
-        overlayImages: [],
+        overlayImages: nextElements,
         ungroupedGroupIds: [],
         adjustments: { ...DEFAULT_ADJUSTMENTS },
         filter: { ...DEFAULT_FILTER },
@@ -400,11 +408,11 @@ export function TemplatesPanel({
   }
 
   const handleAddOverlayFiles = async (e: ChangeEvent<HTMLInputElement>) => {
-    const files = e.target.files
+    const rawFiles = e.target.files ? Array.from(e.target.files) : []
     e.target.value = ''
-    if (!files || files.length === 0) return
+    if (rawFiles.length === 0) return
 
-    const validFiles = Array.from(files).filter(isSupportedImageFile)
+    const validFiles = rawFiles.filter(isSupportedImageFile)
     if (validFiles.length === 0) {
       setPanelError(`Unsupported file. Please choose ${SUPPORTED_FORMATS_LABEL}.`)
       return
@@ -451,7 +459,7 @@ export function TemplatesPanel({
     }
   }
 
-  const handleReplaceFiles = async (files: FileList, startIdx: number, replaceAll = false) => {
+  const handleReplaceFiles = async (files: FileList | File[], startIdx: number, replaceAll = false) => {
     if (!collage || !activeStaticTpl) return
     const imageFiles = Array.from(files).filter(isSupportedImageFile)
     if (imageFiles.length === 0) {
@@ -478,19 +486,23 @@ export function TemplatesPanel({
       return
     }
 
-    const nextPhotos = { ...collage.photos }
+    const latestCollage = useEditorStore.getState().collage ?? collage
+    const nextPhotos = { ...latestCollage.photos }
     const total = activeStaticTpl.cells.length
+    const visibleIndices = getVisibleCollageCellIndices(latestCollage, total)
+    if (visibleIndices.length === 0) return
     if (replaceAll) {
       valid.forEach((p, idx) => {
-        if (idx < total) nextPhotos[idx] = p
+        if (idx < visibleIndices.length) nextPhotos[visibleIndices[idx]] = p
       })
     } else {
+      const startPos = Math.max(0, visibleIndices.indexOf(startIdx))
       valid.forEach((p, idx) => {
-        nextPhotos[(startIdx + idx) % total] = p
+        nextPhotos[visibleIndices[(startPos + idx) % visibleIndices.length]] = p
       })
     }
 
-    const nextCollage = { ...collage, photos: nextPhotos }
+    const nextCollage = { ...latestCollage, photos: nextPhotos }
     const rendered = await renderCollageImage(nextCollage)
     setSelectedCollageCell(startIdx)
     setCollage(nextCollage, rendered, true)
@@ -498,7 +510,11 @@ export function TemplatesPanel({
 
   const updateTemplateBgColor = (hex: string, recordHistory = true, preview = false) => {
     if (!collage) return
-    const nextCollage: CollageState = { ...collage, borderColor: hex }
+    const nextCollage: CollageState = {
+      ...collage,
+      borderColor: hex,
+      backgroundImageSrc: undefined,
+    }
     if (preview) {
       pendingBgRef.current = nextCollage
       if (bgRafRef.current !== null) return
@@ -523,6 +539,59 @@ export function TemplatesPanel({
     void renderCollageImage(nextCollage).then((rendered) => {
       if (seq !== renderSeqRef.current) return
       setCollage(nextCollage, rendered, recordHistory)
+    })
+  }
+
+  const handleTemplateBgImageUpload = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0]
+    e.target.value = ''
+    if (!collage || !file || !isSupportedImageFile(file)) return
+    try {
+      const src = await readFileAsDataUrl(file)
+      if (!src) return
+      const nextCollage: CollageState = {
+        ...collage,
+        backgroundImageSrc: src,
+        backgroundImageFit: 'contain',
+      }
+      const seq = ++renderSeqRef.current
+      void renderCollageImage(nextCollage).then((rendered) => {
+        if (seq !== renderSeqRef.current) return
+        setCollage(nextCollage, rendered, true)
+      })
+    } catch {
+      setPanelError('Could not load background image. Try another file format.')
+    }
+  }
+
+  const handleRemoveTemplateBgImage = () => {
+    if (!collage || !collage.backgroundImageSrc) return
+    const nextCollage: CollageState = { ...collage, backgroundImageSrc: undefined }
+    const seq = ++renderSeqRef.current
+    void renderCollageImage(nextCollage).then((rendered) => {
+      if (seq !== renderSeqRef.current) return
+      setCollage(nextCollage, rendered, true)
+    })
+  }
+
+  const handleDeleteTemplateCellImage = (cellIndex: number) => {
+    if (!collage || !collage.photos[cellIndex]) return
+    const nextCollage = deleteCollageCellImage(collage, cellIndex)
+    const seq = ++renderSeqRef.current
+    void renderCollageImage(nextCollage).then((rendered) => {
+      if (seq !== renderSeqRef.current) return
+      setCollage(nextCollage, rendered, true)
+    })
+  }
+
+  const handleDeleteTemplateCellElement = (cellIndex: number) => {
+    if (!collage) return
+    const nextCollage = deleteCollageCellElement(collage, cellIndex)
+    setSelectedCollageCell(null)
+    const seq = ++renderSeqRef.current
+    void renderCollageImage(nextCollage).then((rendered) => {
+      if (seq !== renderSeqRef.current) return
+      setCollage(nextCollage, rendered, true)
     })
   }
 
@@ -642,14 +711,19 @@ export function TemplatesPanel({
     }
   }
 
+  const visibleTemplateCells =
+    activeStaticTpl && collage
+      ? getVisibleCollageCellIndices(collage, activeStaticTpl.cells.length)
+      : []
   const activeTemplateCell =
     activeStaticTpl &&
     collage &&
     selectedCollageCell !== null &&
-    selectedCollageCell < activeStaticTpl.cells.length
+    selectedCollageCell < activeStaticTpl.cells.length &&
+    !isCollageCellDeleted(collage, selectedCollageCell)
       ? selectedCollageCell
-      : activeStaticTpl && collage
-        ? 0
+      : visibleTemplateCells.length > 0
+        ? visibleTemplateCells[0]
         : null
   const activeTemplatePhoto =
     collage && activeTemplateCell !== null ? (collage.photos[activeTemplateCell] ?? null) : null
@@ -711,10 +785,11 @@ export function TemplatesPanel({
         type="file"
         accept={IMAGE_FILE_ACCEPT}
         onChange={(e: ChangeEvent<HTMLInputElement>) => {
-          if (e.target.files?.length) {
-            void handleReplaceFiles(e.target.files, targetCellRef.current, false)
-          }
+          const rawFiles = e.target.files ? Array.from(e.target.files) : []
           e.target.value = ''
+          if (rawFiles.length > 0) {
+            void handleReplaceFiles(rawFiles, targetCellRef.current, false)
+          }
         }}
         className="hidden"
       />
@@ -724,10 +799,11 @@ export function TemplatesPanel({
         accept={IMAGE_FILE_ACCEPT}
         multiple
         onChange={(e: ChangeEvent<HTMLInputElement>) => {
-          if (e.target.files?.length) {
-            void handleReplaceFiles(e.target.files, 0, true)
-          }
+          const rawFiles = e.target.files ? Array.from(e.target.files) : []
           e.target.value = ''
+          if (rawFiles.length > 0) {
+            void handleReplaceFiles(rawFiles, 0, true)
+          }
         }}
         className="hidden"
       />
@@ -751,6 +827,13 @@ export function TemplatesPanel({
         accept={IMAGE_FILE_ACCEPT}
         multiple
         onChange={(e) => void handleAddOverlayFiles(e)}
+        className="hidden"
+      />
+      <input
+        ref={bgImageInputRef}
+        type="file"
+        accept={IMAGE_FILE_ACCEPT}
+        onChange={(e) => void handleTemplateBgImageUpload(e)}
         className="hidden"
       />
 
@@ -968,17 +1051,21 @@ export function TemplatesPanel({
               </div>
             </div>
 
-            {activeStaticTpl.backgroundImageSrc ? (
-              <p className="rounded-lg border border-slate-200/80 bg-white/70 px-2 py-1.5 text-[10px] text-slate-500 dark:border-slate-700/70 dark:bg-slate-900/40 dark:text-slate-400">
-                PNG template: replace, swap, zoom, rotate & adjust any photo slot. Text and background are baked into the PNG.
-              </p>
-            ) : (
-              <div className="flex flex-col gap-1.5 rounded-lg border border-teal-200/70 bg-white/80 p-2 dark:border-teal-500/20 dark:bg-slate-900/50">
-                <div className="flex items-center justify-between">
-                  <span className="text-[10px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
-                    Background Color
-                  </span>
-                  {collage.borderColor.toLowerCase() !== activeStaticTpl.backgroundColor.toLowerCase() && (
+            <div className="flex flex-col gap-1.5 rounded-lg border border-teal-200/70 bg-white/80 p-2 dark:border-teal-500/20 dark:bg-slate-900/50">
+              <div className="flex items-center justify-between">
+                <span className="text-[10px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                  Background
+                </span>
+                {collage.backgroundImageSrc ? (
+                  <button
+                    type="button"
+                    onClick={handleRemoveTemplateBgImage}
+                    className="cursor-pointer text-[10px] font-semibold text-rose-600 hover:underline dark:text-rose-400"
+                  >
+                    Remove image
+                  </button>
+                ) : (
+                  collage.borderColor.toLowerCase() !== activeStaticTpl.backgroundColor.toLowerCase() && (
                     <button
                       type="button"
                       onClick={() => updateTemplateBgColor(activeStaticTpl.backgroundColor, true, false)}
@@ -986,37 +1073,55 @@ export function TemplatesPanel({
                     >
                       Reset
                     </button>
-                  )}
-                </div>
-                <div className="flex items-center justify-between gap-1">
-                  <div className="flex flex-wrap items-center gap-1">
-                    {Array.from(new Set([activeStaticTpl.backgroundColor, ...TEMPLATE_BG_SWATCHES])).slice(0, 7).map((hex) => (
-                      <button
-                        key={hex}
-                        type="button"
-                        title={hex}
-                        aria-label={`Set template background color ${hex}`}
-                        onClick={() => updateTemplateBgColor(hex, true, false)}
-                        className={`h-5 w-5 cursor-pointer rounded-full border border-slate-300 transition hover:scale-110 dark:border-slate-600 ${
-                          collage.borderColor.toLowerCase() === hex.toLowerCase()
-                            ? 'ring-2 ring-teal-500 ring-offset-1'
-                            : ''
-                        }`}
-                        style={{ backgroundColor: hex }}
-                      />
-                    ))}
-                  </div>
-                  <input
-                    type="color"
-                    value={/^#[0-9a-f]{6}$/i.test(collage.borderColor) ? collage.borderColor : '#ffffff'}
-                    aria-label="Custom template background color"
-                    onChange={(e) => updateTemplateBgColor(e.target.value, false, true)}
-                    onBlur={(e) => updateTemplateBgColor(e.target.value, true, false)}
-                    className="h-6 w-7 shrink-0 cursor-pointer rounded border border-slate-300 bg-transparent p-0 dark:border-slate-600"
-                  />
-                </div>
+                  )
+                )}
               </div>
-            )}
+              <div className="flex items-center justify-between gap-1">
+                <div className="flex flex-wrap items-center gap-1">
+                  {Array.from(new Set([activeStaticTpl.backgroundColor, ...TEMPLATE_BG_SWATCHES])).slice(0, 7).map((hex) => (
+                    <button
+                      key={hex}
+                      type="button"
+                      title={hex}
+                      aria-label={`Set template background color ${hex}`}
+                      onClick={() => updateTemplateBgColor(hex, true, false)}
+                      className={`h-5 w-5 cursor-pointer rounded-full border border-slate-300 transition hover:scale-110 dark:border-slate-600 ${
+                        !collage.backgroundImageSrc &&
+                        collage.borderColor.toLowerCase() === hex.toLowerCase()
+                          ? 'ring-2 ring-teal-500 ring-offset-1'
+                          : ''
+                      }`}
+                      style={{ backgroundColor: hex }}
+                    />
+                  ))}
+                </div>
+                <input
+                  type="color"
+                  value={/^#[0-9a-f]{6}$/i.test(collage.borderColor) ? collage.borderColor : '#ffffff'}
+                  aria-label="Custom template background color"
+                  onChange={(e) => updateTemplateBgColor(e.target.value, false, true)}
+                  onBlur={(e) => updateTemplateBgColor(e.target.value, true, false)}
+                  className="h-6 w-7 shrink-0 cursor-pointer rounded border border-slate-300 bg-transparent p-0 dark:border-slate-600"
+                />
+              </div>
+              <div className="flex items-center gap-1.5 pt-0.5">
+                {collage.backgroundImageSrc && (
+                  <img
+                    src={collage.backgroundImageSrc}
+                    alt="Current background"
+                    className="h-6 w-6 shrink-0 rounded border border-slate-300 object-cover dark:border-slate-600"
+                  />
+                )}
+                <button
+                  type="button"
+                  onClick={() => bgImageInputRef.current?.click()}
+                  className="flex h-6 flex-1 cursor-pointer items-center justify-center gap-1 rounded border border-teal-200 bg-teal-50 px-2 text-[10px] font-semibold text-teal-700 transition hover:bg-teal-100 dark:border-teal-700/60 dark:bg-teal-500/15 dark:text-teal-300"
+                >
+                  <ImagePlus className="h-3 w-3" />
+                  <span>{collage.backgroundImageSrc ? 'Replace BG Image' : 'Replace with Image'}</span>
+                </button>
+              </div>
+            </div>
 
             {swapSourceCell !== null ? (
               <div className="flex items-center justify-between rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-[11px] font-medium text-amber-800 dark:border-amber-700/60 dark:bg-amber-950/40 dark:text-amber-300">
@@ -1036,7 +1141,7 @@ export function TemplatesPanel({
             )}
 
             <div className="grid grid-cols-5 gap-1.5">
-              {activeStaticTpl.cells.map((_, idx) => {
+              {visibleTemplateCells.map((idx) => {
                 const photo = collage.photos[idx]
                 const isSelected = activeTemplateCell === idx
                 const isSwapOrigin = swapSourceCell === idx
@@ -1198,7 +1303,7 @@ export function TemplatesPanel({
                         >
                           <RotateCcw className="h-3 w-3" />
                         </button>
-                        {templatePhotoEditMode && activeStaticTpl.cells.length > 1 && (
+                        {templatePhotoEditMode && visibleTemplateCells.length > 1 && (
                           <button
                             type="button"
                             onClick={() =>
@@ -1217,8 +1322,26 @@ export function TemplatesPanel({
                             <ArrowLeftRight className="h-3 w-3" />
                           </button>
                         )}
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteTemplateCellImage(activeTemplateCell)}
+                          title="Delete image (keep frame)"
+                          aria-label="Delete template slot image"
+                          className="flex h-6 w-6 cursor-pointer items-center justify-center rounded border border-slate-200 bg-white text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300"
+                        >
+                          <ImageOff className="h-3 w-3" />
+                        </button>
                       </>
                     )}
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteTemplateCellElement(activeTemplateCell)}
+                      title="Delete element"
+                      aria-label="Delete template slot element"
+                      className="flex h-6 w-6 cursor-pointer items-center justify-center rounded border border-red-200 bg-red-50 text-red-600 hover:bg-red-100 dark:border-red-900/50 dark:bg-red-950/40 dark:text-red-400"
+                    >
+                      <Trash2 className="h-3 w-3" />
+                    </button>
                   </div>
                 </div>
 

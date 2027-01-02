@@ -5,20 +5,36 @@ import {
   ArrowUp,
   ChevronLeft,
   ChevronRight,
+  Eye,
+  EyeOff,
   Image as ImageIcon,
+  ImageOff,
+  Lock,
   Plus,
   Shapes,
   Trash2,
   Type,
+  Unlock,
 } from 'lucide-react'
 import { createBlankCanvasImage } from '@/lib/imageFiles'
-import { renderCollageImage, resolveTemplateDefinition } from '@/lib/imageProcessing/collage'
+import {
+  deleteCollageCellElement,
+  deleteCollageCellImage,
+  getVisibleCollageCellIndices,
+  isCollageCellHidden,
+  isCollageCellLocked,
+  renderCollageImage,
+  resolveTemplateDefinition,
+  toggleCollageCellHidden,
+  toggleCollageCellLock,
+} from '@/lib/imageProcessing/collage'
 import { useEditorStore } from '@/store/editorStore'
 
 export function RightEdgePanel() {
   const image = useEditorStore((s) => s.image)
   const collage = useEditorStore((s) => s.collage)
   const selectedCollageCell = useEditorStore((s) => s.selectedCollageCell)
+  const selectedBackground = useEditorStore((s) => s.selectedBackground)
   const texts = useEditorStore((s) => s.texts)
   const textGraphics = useEditorStore((s) => s.textGraphics)
   const shapes = useEditorStore((s) => s.shapes)
@@ -40,6 +56,7 @@ export function RightEdgePanel() {
 
   const setSelectedId = useEditorStore((s) => s.setSelectedId)
   const setSelectedCollageCell = useEditorStore((s) => s.setSelectedCollageCell)
+  const setSelectedBackground = useEditorStore((s) => s.setSelectedBackground)
   const setActiveTab = useEditorStore((s) => s.setActiveTab)
   const setCollage = useEditorStore((s) => s.setCollage)
   const moveOverlayImageLayer = useEditorStore((s) => s.moveOverlayImageLayer)
@@ -54,15 +71,39 @@ export function RightEdgePanel() {
 
   const handleClearCollageCell = (cellIdx: number) => {
     if (!collage || !collage.photos[cellIdx]) return
-    const nextPhotos = { ...collage.photos }
-    delete nextPhotos[cellIdx]
-    const nextCollage = { ...collage, photos: nextPhotos }
+    const nextCollage = deleteCollageCellImage(collage, cellIdx)
+    void renderCollageImage(nextCollage).then((rendered) => {
+      setCollage(nextCollage, rendered, true)
+    })
+  }
+
+  const handleDeleteCollageElement = (cellIdx: number) => {
+    if (!collage || isCollageCellLocked(collage, cellIdx)) return
+    const nextCollage = deleteCollageCellElement(collage, cellIdx)
+    if (selectedCollageCell === cellIdx) setSelectedCollageCell(null)
+    void renderCollageImage(nextCollage).then((rendered) => {
+      setCollage(nextCollage, rendered, true)
+    })
+  }
+
+  const handleToggleCollageCellLock = (cellIdx: number) => {
+    if (!collage) return
+    const nextCollage = toggleCollageCellLock(collage, cellIdx)
+    void renderCollageImage(nextCollage).then((rendered) => {
+      setCollage(nextCollage, rendered, true)
+    })
+  }
+
+  const handleToggleCollageCellHidden = (cellIdx: number) => {
+    if (!collage) return
+    const nextCollage = toggleCollageCellHidden(collage, cellIdx)
     void renderCollageImage(nextCollage).then((rendered) => {
       setCollage(nextCollage, rendered, true)
     })
   }
 
   const collageCells = collage ? resolveTemplateDefinition(collage).cells : []
+  const visibleCellIndices = collage ? getVisibleCollageCellIndices(collage, collageCells.length) : []
 
   return (
     <div className="relative hidden shrink-0 md:flex">
@@ -372,8 +413,10 @@ export function RightEdgePanel() {
 
                 {/* Collage / Template Photo Slot Layers */}
                 {collage &&
-                  collageCells.map((_, idx) => {
+                  visibleCellIndices.map((idx) => {
                     const photo = collage.photos[idx]
+                    const isLocked = isCollageCellLocked(collage, idx)
+                    const isHidden = isCollageCellHidden(collage, idx)
                     const isSelected = selectedId === null && selectedCollageCell === idx
                     return (
                       <div
@@ -382,7 +425,9 @@ export function RightEdgePanel() {
                           setSelectedId(null)
                           setSelectedCollageCell(idx)
                         }}
-                        className={`group flex cursor-pointer items-center gap-2 rounded-lg border px-2 py-1.5 transition ${
+                        className={`group flex cursor-pointer items-center gap-1.5 rounded-lg border px-2 py-1.5 transition ${
+                          isHidden ? 'opacity-60' : ''
+                        } ${
                           isSelected
                             ? 'border-teal-500 bg-teal-50/70 dark:bg-teal-500/15'
                             : 'border-slate-200 bg-slate-50/70 hover:border-teal-400 dark:border-slate-800 dark:bg-slate-800/60'
@@ -402,22 +447,103 @@ export function RightEdgePanel() {
                         <span className="min-w-0 flex-1 truncate text-[11px] font-medium text-slate-700 dark:text-slate-200">
                           Photo #{idx + 1}
                         </span>
-                        {photo && (
+                        <div
+                          className={`flex shrink-0 items-center gap-0.5 transition ${
+                            isLocked || isHidden ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'
+                          }`}
+                        >
                           <button
                             type="button"
-                            aria-label={`Remove photo ${idx + 1}`}
+                            title={isHidden ? 'Show' : 'Hide'}
+                            aria-label={isHidden ? `Show photo ${idx + 1}` : `Hide photo ${idx + 1}`}
                             onClick={(e) => {
                               e.stopPropagation()
-                              handleClearCollageCell(idx)
+                              handleToggleCollageCellHidden(idx)
                             }}
-                            className="flex h-5 w-5 shrink-0 cursor-pointer items-center justify-center rounded text-slate-400 opacity-0 transition hover:bg-rose-50 hover:text-rose-600 group-hover:opacity-100 dark:hover:bg-rose-950/50"
+                            className={`flex h-5 w-5 cursor-pointer items-center justify-center rounded ${
+                              isHidden
+                                ? 'bg-teal-50 text-teal-600 dark:bg-teal-500/20 dark:text-teal-300'
+                                : 'text-slate-400 hover:bg-slate-200 hover:text-slate-700 dark:hover:bg-slate-700 dark:hover:text-slate-200'
+                            }`}
                           >
-                            <Trash2 className="h-3 w-3" />
+                            {isHidden ? <EyeOff className="h-3 w-3" /> : <Eye className="h-3 w-3" />}
                           </button>
-                        )}
+                          <button
+                            type="button"
+                            title={isLocked ? 'Unlock' : 'Lock'}
+                            aria-label={isLocked ? `Unlock photo ${idx + 1}` : `Lock photo ${idx + 1}`}
+                            onClick={(e) => {
+                              e.stopPropagation()
+                              handleToggleCollageCellLock(idx)
+                            }}
+                            className={`flex h-5 w-5 cursor-pointer items-center justify-center rounded ${
+                              isLocked
+                                ? 'bg-teal-50 text-teal-600 dark:bg-teal-500/20 dark:text-teal-300'
+                                : 'text-slate-400 hover:bg-slate-200 hover:text-slate-700 dark:hover:bg-slate-700 dark:hover:text-slate-200'
+                            }`}
+                          >
+                            {isLocked ? <Lock className="h-3 w-3" /> : <Unlock className="h-3 w-3" />}
+                          </button>
+                          {photo && !isLocked && (
+                            <button
+                              type="button"
+                              title="Delete image"
+                              aria-label={`Delete image in photo ${idx + 1}`}
+                              onClick={(e) => {
+                                e.stopPropagation()
+                                handleClearCollageCell(idx)
+                              }}
+                              className="flex h-5 w-5 cursor-pointer items-center justify-center rounded text-slate-400 hover:bg-slate-200 hover:text-slate-700 dark:hover:bg-slate-700 dark:hover:text-slate-200"
+                            >
+                              <ImageOff className="h-3 w-3" />
+                            </button>
+                          )}
+                          {!isLocked && (
+                            <button
+                              type="button"
+                              title="Delete element"
+                              aria-label={`Delete photo element ${idx + 1}`}
+                              onClick={(e) => {
+                                e.stopPropagation()
+                                handleDeleteCollageElement(idx)
+                              }}
+                              className="flex h-5 w-5 cursor-pointer items-center justify-center rounded text-slate-400 hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/50"
+                            >
+                              <Trash2 className="h-3 w-3" />
+                            </button>
+                          )}
+                        </div>
                       </div>
                     )
                   })}
+
+                {/* Background layer (collage / template) */}
+                {collage && (
+                  <div
+                    onClick={() => setSelectedBackground(true)}
+                    className={`flex cursor-pointer items-center gap-2 rounded-lg border px-2 py-1.5 transition ${
+                      selectedBackground
+                        ? 'border-teal-500 bg-teal-50/70 dark:bg-teal-500/15'
+                        : 'border-slate-200 bg-slate-50/70 hover:border-teal-400 dark:border-slate-800 dark:bg-slate-800/60'
+                    }`}
+                  >
+                    {collage.backgroundImageSrc ? (
+                      <img
+                        src={collage.backgroundImageSrc}
+                        alt="Background"
+                        className="h-7 w-7 shrink-0 rounded border border-slate-200 object-cover dark:border-slate-700"
+                      />
+                    ) : (
+                      <span
+                        className="h-7 w-7 shrink-0 rounded border border-slate-300 dark:border-slate-600"
+                        style={{ backgroundColor: collage.borderColor || '#ffffff' }}
+                      />
+                    )}
+                    <span className="min-w-0 flex-1 truncate text-[11px] font-medium text-slate-700 dark:text-slate-200">
+                      Background
+                    </span>
+                  </div>
+                )}
 
                 {/* Single base image layer (when not a collage/template) */}
                 {image && (activeTab === 'templates' || activeTab === 'collage') && (

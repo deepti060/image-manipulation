@@ -1,15 +1,23 @@
 'use client'
 
 import { Eye, Maximize2, Minus, Plus } from 'lucide-react'
+import { BackgroundEditToolbar } from './BackgroundEditToolbar'
+import { BackgroundReplaceOverlay } from './BackgroundReplaceOverlay'
 import { CellZoomEditOverlay } from './CellZoomEditOverlay'
 import {
   buildSvgImageAttrs,
   CollageCanvasOverlay,
+  CollageEmptySlotsOverlay,
   CollageLiveCellPreview,
 } from './CollageCanvasOverlay'
+import { BlurCanvasOverlay } from './BlurCanvasOverlay'
 import { CutoutCanvasOverlay } from './CutoutCanvasOverlay'
 import { EmptyUploadStage } from './EmptyUploadStage'
 import { ImageEditToolbar } from './ImageEditToolbar'
+import {
+  OverlayElementFloatingPill,
+  OverlayElementToolbar,
+} from './OverlayElementToolbar'
 import { TemplatePhotoReplaceOverlay } from './TemplatePhotoReplaceOverlay'
 import { TextToolbar } from './TextToolbar'
 import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent, type DragEvent } from 'react'
@@ -17,6 +25,7 @@ import {
   cache,
   Canvas as FabricCanvas,
   FabricImage,
+  FabricText,
   filters,
   Group,
   Point,
@@ -27,6 +36,7 @@ import {
   type FabricObject,
 } from 'fabric'
 import { ensureFontLoaded } from '@/lib/fontLoader'
+import { buildCurvedTextPath, getGlitchOffsets } from '@/lib/textEffects'
 import {
   computeCenteredCropRegion,
   getCropShapeSvgPath,
@@ -38,6 +48,8 @@ import {
   COLLAGE_CELL_DRAG_MIME,
   computeCellCoverDrawMetrics,
   createCollageCellPhoto,
+  isCollageCellDeleted,
+  isCollageCellLocked,
   renderCollageImage,
   resolveCollageCellGeometry,
   resolveTemplateDefinition,
@@ -143,6 +155,7 @@ export function CanvasStage({
 
   const isMosaicMode = useEditorStore((s) => s.isMosaicMode)
   const isCutoutMode = useEditorStore((s) => s.isCutoutMode)
+  const isBlurMode = useEditorStore((s) => s.isBlurMode)
   const collageLivePreview = useEditorStore((s) => s.collageLivePreview)
   const mosaicPattern = useEditorStore((s) => s.mosaicPattern)
   const mosaicIntensity = useEditorStore((s) => s.mosaicIntensity)
@@ -167,8 +180,10 @@ export function CanvasStage({
   const updateOverlayImage = useEditorStore((s) => s.updateOverlayImage)
   const setTemplatePhotoEditMode = useEditorStore((s) => s.setTemplatePhotoEditMode)
   const selectedCollageCell = useEditorStore((s) => s.selectedCollageCell)
+  const selectedBackground = useEditorStore((s) => s.selectedBackground)
   const collageZoomEditCell = useEditorStore((s) => s.collageZoomEditCell)
   const setSelectedCollageCell = useEditorStore((s) => s.setSelectedCollageCell)
+  const setSelectedBackground = useEditorStore((s) => s.setSelectedBackground)
   const setCollageZoomEditCell = useEditorStore((s) => s.setCollageZoomEditCell)
   const setCollageLivePreview = useEditorStore((s) => s.setCollageLivePreview)
   const setCollage = useEditorStore((s) => s.setCollage)
@@ -588,6 +603,16 @@ export function CanvasStage({
           },
           true,
         )
+      } else if (kind === 'text' && id && tagged instanceof FabricText) {
+        updateText(
+          id,
+          {
+            x: ((tagged.left ?? 0) - imgLeft) / safeScale,
+            y: ((tagged.top ?? 0) - imgTop) / safeScale,
+            rotation: tagged.angle ?? 0,
+          },
+          true,
+        )
       } else if (kind === 'textGraphic' && id) {
         updateTextGraphic(
           id,
@@ -771,15 +796,15 @@ export function CanvasStage({
           layout.scale,
           layout.left,
           layout.top,
-          !isCropping && !isMosaicMode && !isCutoutMode,
+          !isCropping && !isMosaicMode && !isCutoutMode && !isBlurMode,
         )
         canvas.add(shapeNode)
-        if (!isCropping && !isMosaicMode && !isCutoutMode && sh.id === selectedIdRef.current) {
+        if (!isCropping && !isMosaicMode && !isCutoutMode && !isBlurMode && sh.id === selectedIdRef.current) {
           canvas.setActiveObject(shapeNode)
         }
       })
 
-      const canInteract = !isCropping && !isMosaicMode && !isCutoutMode
+      const canInteract = !isCropping && !isMosaicMode && !isCutoutMode && !isBlurMode
 
       overlayClones.forEach(({ item, node }) => {
         const srcW = node.width || item.width || 200
@@ -790,13 +815,19 @@ export function CanvasStage({
           scaleX: (item.width * layout.scale) / srcW,
           scaleY: (item.height * layout.scale) / srcH,
           angle: item.rotation,
-          opacity: (item.opacity ?? 100) / 100,
+          opacity: item.hidden ? 0 : (item.opacity ?? 100) / 100,
           flipX: Boolean(item.flipX),
           flipY: Boolean(item.flipY),
           originX: 'left',
           originY: 'top',
           selectable: canInteract,
           evented: canInteract,
+          lockMovementX: Boolean(item.locked),
+          lockMovementY: Boolean(item.locked),
+          lockScalingX: Boolean(item.locked),
+          lockScalingY: Boolean(item.locked),
+          lockRotation: Boolean(item.locked),
+          hasControls: !item.locked,
           objectCaching: false,
           cornerStyle: 'circle',
           cornerSize: 9,
@@ -841,7 +872,7 @@ export function CanvasStage({
           scaleX: (item.width * layout.scale) / srcW,
           scaleY: (item.height * layout.scale) / srcH,
           angle: item.rotation,
-          opacity: (item.opacity ?? 100) / 100,
+          opacity: item.hidden ? 0 : (item.opacity ?? 100) / 100,
           shadow: item.shadow?.enabled
             ? new Shadow({
                 color: item.shadow.color,
@@ -855,6 +886,12 @@ export function CanvasStage({
           originY: 'top',
           selectable: !grouped && canInteract,
           evented: grouped ? true : canInteract,
+          lockMovementX: Boolean(item.locked),
+          lockMovementY: Boolean(item.locked),
+          lockScalingX: Boolean(item.locked),
+          lockScalingY: Boolean(item.locked),
+          lockRotation: Boolean(item.locked),
+          hasControls: !grouped && !item.locked,
           perPixelTargetFind: !grouped,
           objectCaching: false,
           cornerStyle: 'circle',
@@ -881,10 +918,10 @@ export function CanvasStage({
       }
 
       const configureTextNode = (item: TextObject, grouped: boolean) => {
-        const textNode = new Textbox(item.text, {
+        const isCurved = Math.abs(item.effectCurve ?? 0) >= 1
+        const commonOpts = {
           left: layout.left + item.x * layout.scale,
           top: layout.top + item.y * layout.scale,
-          width: Math.max(8, item.width * layout.scale),
           angle: item.rotation,
           fontSize: Math.max(6, item.fontSize * layout.scale),
           fontFamily: item.fontFamily,
@@ -897,7 +934,9 @@ export function CanvasStage({
           strokeWidth: item.stroke ? (item.strokeWidth ?? 1) * layout.scale : 0,
           paintFirst: item.paintFirst ?? 'fill',
           charSpacing: item.charSpacing ?? 0,
-          opacity: (item.opacity ?? 100) / 100,
+          lineHeight: item.lineHeight ?? 1.16,
+          textBackgroundColor: item.textBackgroundColor || undefined,
+          opacity: item.hidden ? 0 : (item.opacity ?? 100) / 100,
           shadow: item.shadow?.enabled
             ? new Shadow({
                 color: item.shadow.color,
@@ -907,13 +946,18 @@ export function CanvasStage({
                 nonScaling: true,
               })
             : undefined,
-          originX: 'left',
-          originY: 'top',
-          editable: !grouped && canInteract,
+          originX: 'left' as const,
+          originY: 'top' as const,
           selectable: !grouped && canInteract,
           evented: grouped ? true : canInteract,
+          lockMovementX: Boolean(item.locked),
+          lockMovementY: Boolean(item.locked),
+          lockScalingX: Boolean(item.locked),
+          lockScalingY: Boolean(item.locked),
+          lockRotation: Boolean(item.locked),
+          hasControls: !grouped && !item.locked,
           objectCaching: false,
-          cornerStyle: 'circle',
+          cornerStyle: 'circle' as const,
           cornerSize: 9,
           cornerColor: '#ffffff',
           cornerStrokeColor: '#0d9488',
@@ -922,12 +966,73 @@ export function CanvasStage({
           transparentCorners: false,
           padding: 4,
           controls: createFotorTextboxControls(),
-        }) as Textbox & TaggedObject
+        }
+
+        const textNode = (
+          isCurved
+            ? new FabricText(item.text.replace(/\n/g, ' '), {
+                ...commonOpts,
+                path: buildCurvedTextPath(
+                  Math.max(40, item.width * layout.scale),
+                  item.effectCurve ?? 0,
+                ),
+                pathSide: 'left',
+              })
+            : new Textbox(item.text, {
+                ...commonOpts,
+                width: Math.max(8, item.width * layout.scale),
+                editable: !grouped && canInteract && !item.locked,
+              })
+        ) as (Textbox | FabricText) & TaggedObject
         textNode.data = { kind: 'text', id: item.id }
         return textNode
       }
 
-      const createdTextNodes: Array<{ item: TextObject; node: Textbox }> = []
+      const addGlitchGhostsIfNeeded = (item: TextObject) => {
+        if (item.textEffect !== 'glitch' || item.hidden) return
+        const { c1, c2 } = getGlitchOffsets(item, layout.scale)
+        const isCurved = Math.abs(item.effectCurve ?? 0) >= 1
+        for (const layer of [c1, c2]) {
+          const ghostOpts = {
+            left: layout.left + item.x * layout.scale + layer.x,
+            top: layout.top + item.y * layout.scale + layer.y,
+            angle: item.rotation,
+            fontSize: Math.max(6, item.fontSize * layout.scale),
+            fontFamily: item.fontFamily,
+            fontWeight: item.fontWeight,
+            fontStyle: item.fontStyle,
+            underline: item.underline,
+            textAlign: item.textAlign,
+            fill: layer.color,
+            charSpacing: item.charSpacing ?? 0,
+            lineHeight: item.lineHeight ?? 1.16,
+            opacity: ((item.opacity ?? 100) / 100) * 0.9,
+            originX: 'left' as const,
+            originY: 'top' as const,
+            selectable: false,
+            evented: false,
+            hasControls: false,
+            hasBorders: false,
+            objectCaching: false,
+          }
+          const ghost = isCurved
+            ? new FabricText(item.text.replace(/\n/g, ' '), {
+                ...ghostOpts,
+                path: buildCurvedTextPath(
+                  Math.max(40, item.width * layout.scale),
+                  item.effectCurve ?? 0,
+                ),
+                pathSide: 'left',
+              })
+            : new Textbox(item.text, {
+                ...ghostOpts,
+                width: Math.max(8, item.width * layout.scale),
+              })
+          canvas.add(ghost)
+        }
+      }
+
+      const createdTextNodes: Array<{ item: TextObject; node: Textbox | FabricText }> = []
       const createdGroups: Group[] = []
       let inlineEditTarget: Textbox | null = null
 
@@ -944,13 +1049,14 @@ export function CanvasStage({
       // Render ungrouped texts
       texts.forEach((item) => {
         if (item.groupId && activeGroupIds.has(item.groupId)) return
+        addGlitchGhostsIfNeeded(item)
         const textNode = configureTextNode(item, false)
         canvas.add(textNode)
         createdTextNodes.push({ item, node: textNode })
 
         if (canInteract && item.id === selectedIdRef.current) {
           canvas.setActiveObject(textNode)
-          if (pendingInlineEditIdRef.current === item.id) {
+          if (pendingInlineEditIdRef.current === item.id && textNode instanceof Textbox) {
             inlineEditTarget = textNode
             pendingInlineEditIdRef.current = null
           }
@@ -973,6 +1079,10 @@ export function CanvasStage({
         })
         if (members.length === 0) return
 
+        const groupLocked =
+          texts.some((t) => t.groupId === gid && t.locked) ||
+          textGraphics.some((g) => g.groupId === gid && g.locked)
+
         const groupNode = new Group(members, {
           subTargetCheck: true,
           interactive: false,
@@ -980,6 +1090,12 @@ export function CanvasStage({
           originY: 'top',
           selectable: canInteract,
           evented: canInteract,
+          lockMovementX: groupLocked,
+          lockMovementY: groupLocked,
+          lockScalingX: groupLocked,
+          lockScalingY: groupLocked,
+          lockRotation: groupLocked,
+          hasControls: !groupLocked,
           objectCaching: false,
           cornerStyle: 'circle',
           cornerSize: 9,
@@ -1155,6 +1271,7 @@ export function CanvasStage({
     isCropping,
     isMosaicMode,
     isCutoutMode,
+    isBlurMode,
     cropShape,
     cropAspect,
     cropCornerRadius,
@@ -1409,7 +1526,7 @@ export function CanvasStage({
   // Sync programmatic selection changes
   useEffect(() => {
     const canvas = fabricRef.current
-    if (!canvas || applyingRef.current || isCropping || isMosaicMode || isCutoutMode) return
+    if (!canvas || applyingRef.current || isCropping || isMosaicMode || isCutoutMode || isBlurMode) return
     const current = canvas.getActiveObject() as TaggedObject | undefined
     if (current?.data?.id === selectedId) return
 
@@ -1424,7 +1541,7 @@ export function CanvasStage({
     }
     canvas.requestRenderAll()
     applyingRef.current = false
-  }, [selectedId, isCropping, isMosaicMode, isCutoutMode])
+  }, [selectedId, isCropping, isMosaicMode, isCutoutMode, isBlurMode])
 
   const isTemplateQuickReplaceActive = Boolean(
     image &&
@@ -1434,6 +1551,7 @@ export function CanvasStage({
       !isCropping &&
       !isMosaicMode &&
       !isCutoutMode &&
+      !isBlurMode &&
       imageBox.width > 0,
   )
 
@@ -1455,6 +1573,7 @@ export function CanvasStage({
       const ctx = hitCanvasRef.current.getContext('2d')
       if (!ctx) return null
 
+      const deletedSet = new Set(collage.deletedCells ?? [])
       const ordered = resolved.cells
         .map((cell, index) => ({
           cell,
@@ -1467,6 +1586,7 @@ export function CanvasStage({
             true,
           ),
         }))
+        .filter(({ index }) => !deletedSet.has(index))
         .sort((a, b) => (b.cell.zIndex ?? 0) - (a.cell.zIndex ?? 0) || b.index - a.index)
 
       for (const item of ordered) {
@@ -1524,7 +1644,7 @@ export function CanvasStage({
     if (!wrap || !isTemplateQuickReplaceActive || !collage) return
     const onWheel = (e: globalThis.WheelEvent) => {
       const hitCell = hitTestTemplateCell(e.clientX, e.clientY)
-      if (hitCell === null) return
+      if (hitCell === null || isCollageCellLocked(collage, hitCell)) return
       const basePhoto =
         templateWheelDraftRef.current?.cellIndex === hitCell
           ? templateWheelDraftRef.current.photo
@@ -1624,11 +1744,23 @@ export function CanvasStage({
       const valid = loaded.filter((p): p is CollageCellPhoto => p !== null)
       if (valid.length === 0) return
 
-      const nextPhotos = { ...collage.photos }
+      const latestCollage = useEditorStore.getState().collage ?? collage
+      const latestResolved = resolveTemplateDefinition(latestCollage)
+      const latestTotal = latestResolved.cells.length
+      if (latestTotal === 0) return
+
+      const nextPhotos = { ...latestCollage.photos }
+      const deletedSet = new Set(latestCollage.deletedCells ?? [])
+      const visibleOrder: number[] = []
+      for (let i = 0; i < latestTotal; i++) {
+        const idx = (startCellIndex + i) % latestTotal
+        if (!deletedSet.has(idx)) visibleOrder.push(idx)
+      }
+      if (visibleOrder.length === 0) return
       valid.forEach((p, idx) => {
-        nextPhotos[(startCellIndex + idx) % total] = p
+        nextPhotos[visibleOrder[idx % visibleOrder.length]] = p
       })
-      const nextCollage = { ...collage, photos: nextPhotos }
+      const nextCollage = { ...latestCollage, photos: nextPhotos }
       const rendered = await renderCollageImage(nextCollage)
       setSelectedCollageCell(startCellIndex)
       setCollage(nextCollage, rendered, true)
@@ -1637,11 +1769,11 @@ export function CanvasStage({
   )
 
   const handleTemplateReplaceInputChange = (e: ChangeEvent<HTMLInputElement>) => {
-    const files = e.target.files
-    if (files && files.length > 0) {
-      void applyTemplateCellFiles(files, templateReplaceCellRef.current)
-    }
+    const rawFiles = e.target.files ? Array.from(e.target.files) : []
     e.target.value = ''
+    if (rawFiles.length > 0) {
+      void applyTemplateCellFiles(rawFiles, templateReplaceCellRef.current)
+    }
   }
 
   const handleCanvasDragOver = (e: DragEvent<HTMLDivElement>) => {
@@ -1719,23 +1851,55 @@ export function CanvasStage({
       !isCropping &&
       !isMosaicMode &&
       !isCutoutMode &&
+      !isBlurMode &&
       collageZoomEditCell === null &&
       (isTextSelected || (activeTab === 'text' && selectedCollageCell === null)),
   )
-  const showImageEditToolbar = Boolean(
+  const selectedOverlay = useMemo(
+    () => overlayImages.find((item) => item.id === selectedId) ?? null,
+    [overlayImages, selectedId],
+  )
+  const showOverlayElementToolbar = Boolean(
     image &&
       !showTextToolbar &&
       !isCropping &&
       !isMosaicMode &&
       !isCutoutMode &&
+      !isBlurMode &&
+      collageZoomEditCell === null &&
+      selectedOverlay,
+  )
+  const showImageEditToolbar = Boolean(
+    image &&
+      !showTextToolbar &&
+      !showOverlayElementToolbar &&
+      !isCropping &&
+      !isMosaicMode &&
+      !isCutoutMode &&
+      !isBlurMode &&
       collageZoomEditCell === null &&
       collage &&
       selectedCollageCell !== null &&
+      !isCollageCellDeleted(collage, selectedCollageCell) &&
       (activeTab === 'collage' ||
         activeTab === 'templates' ||
         activeTab === 'adjust' ||
         activeTab === 'filters' ||
+        activeTab === 'frames' ||
         Boolean(collage.activeStaticTemplateId)),
+  )
+  const showBackgroundToolbar = Boolean(
+    image &&
+      !showTextToolbar &&
+      !showOverlayElementToolbar &&
+      !showImageEditToolbar &&
+      !isCropping &&
+      !isMosaicMode &&
+      !isCutoutMode &&
+      !isBlurMode &&
+      collageZoomEditCell === null &&
+      collage &&
+      selectedBackground,
   )
   const displayZoomPct =
     zoom === 'fit'
@@ -1758,12 +1922,19 @@ export function CanvasStage({
         className="hidden"
       />
       {showTextToolbar && <TextToolbar />}
+      {showOverlayElementToolbar && <OverlayElementToolbar />}
       {showImageEditToolbar && <ImageEditToolbar />}
+      {showBackgroundToolbar && <BackgroundEditToolbar />}
       <div
         ref={containerRef}
         onDragOver={handleCanvasDragOver}
         onDragLeave={handleCanvasDragLeave}
         onDrop={handleDrop}
+        onPointerDown={(e) => {
+          if (e.target === e.currentTarget && selectedBackground) {
+            setSelectedBackground(false)
+          }
+        }}
         className="relative min-h-0 min-w-0 flex-1 overflow-auto overscroll-contain"
       >
       <div
@@ -1809,12 +1980,68 @@ export function CanvasStage({
           ref={templateWrapRef}
           className="relative"
           onPointerDown={(e) => {
-            if (!isTemplateQuickReplaceActive || !collage) {
+            if (!collage || isCropping || isMosaicMode || isCutoutMode || isBlurMode || collageZoomEditCell !== null) {
               templateClickStartRef.current = null
               return
             }
             const canvas = fabricRef.current
             const hasTarget = Boolean(canvas?.findTarget(e.nativeEvent).target)
+            if (!isTemplateQuickReplaceActive) {
+              templateClickStartRef.current = null
+              if (!hasTarget) {
+                const el = canvasElRef.current
+                if (el && imageBox.width > 0 && imageBox.height > 0) {
+                  const rect = el.getBoundingClientRect()
+                  const lx = e.clientX - rect.left
+                  const ly = e.clientY - rect.top
+                  const insideImage =
+                    lx >= imageBox.left &&
+                    lx <= imageBox.left + imageBox.width &&
+                    ly >= imageBox.top &&
+                    ly <= imageBox.top + imageBox.height
+                  if (insideImage && collage) {
+                    const px = ((lx - imageBox.left) / imageBox.width) * collage.width
+                    const py = ((ly - imageBox.top) / imageBox.height) * collage.height
+                    const resolved = resolveTemplateDefinition(collage)
+                    if (!hitCanvasRef.current) {
+                      hitCanvasRef.current = document.createElement('canvas')
+                    }
+                    const hCtx = hitCanvasRef.current.getContext('2d')
+                    if (hCtx && resolved.cells.length > 0) {
+                      const deletedSet = new Set(collage.deletedCells ?? [])
+                      const ordered = resolved.cells
+                        .map((cell, index) => ({
+                          cell,
+                          index,
+                          geom: resolveCollageCellGeometry(
+                            collage,
+                            cell,
+                            resolved.cells,
+                            resolved.strokeMode,
+                            resolved.isStaticTemplate,
+                          ),
+                        }))
+                        .filter(({ index }) => !deletedSet.has(index))
+                        .sort((a, b) => (a.cell.zIndex ?? 0) - (b.cell.zIndex ?? 0) || a.index - b.index)
+                      let hitCell: number | null = null
+                      for (let i = ordered.length - 1; i >= 0; i--) {
+                        if (hCtx.isPointInPath(ordered[i].geom.pixelPath2D, px, py)) {
+                          hitCell = ordered[i].index
+                          break
+                        }
+                      }
+                      if (hitCell !== null && collage.photos[hitCell]) {
+                        setSelectedId(null)
+                        setSelectedCollageCell(hitCell)
+                        return
+                      }
+                    }
+                  }
+                  setSelectedBackground(insideImage)
+                }
+              }
+              return
+            }
             templateClickStartRef.current = { x: e.clientX, y: e.clientY, hadTarget: hasTarget }
             if (hasTarget) return
 
@@ -1832,7 +2059,25 @@ export function CanvasStage({
             }
 
             const hitCell = hitTestTemplateCell(e.clientX, e.clientY)
-            if (hitCell === null) return
+            if (hitCell === null) {
+              const el = canvasElRef.current
+              if (el && imageBox.width > 0 && imageBox.height > 0) {
+                const rect = el.getBoundingClientRect()
+                const lx = e.clientX - rect.left
+                const ly = e.clientY - rect.top
+                const insideImage =
+                  lx >= imageBox.left &&
+                  lx <= imageBox.left + imageBox.width &&
+                  ly >= imageBox.top &&
+                  ly <= imageBox.top + imageBox.height
+                if (canvas?.getActiveObject()) {
+                  canvas.discardActiveObject()
+                  canvas.requestRenderAll()
+                }
+                setSelectedBackground(insideImage)
+              }
+              return
+            }
             const photo = baseCollage.photos[hitCell]
             if (canvas?.getActiveObject()) {
               canvas.discardActiveObject()
@@ -1840,7 +2085,7 @@ export function CanvasStage({
             }
             setSelectedId(null)
             setSelectedCollageCell(hitCell)
-            if (!photo) return
+            if (!photo || isCollageCellLocked(baseCollage, hitCell)) return
 
             const resolved = resolveTemplateDefinition(baseCollage)
             const cell = resolved.cells[hitCell]
@@ -2033,7 +2278,7 @@ export function CanvasStage({
             const canvas = fabricRef.current
             if (canvas?.findTarget(e.nativeEvent).target) return
             const hit = hitTestTemplateCell(e.clientX, e.clientY)
-            if (hit !== null && collage.photos[hit]) {
+            if (hit !== null && collage.photos[hit] && !isCollageCellLocked(collage, hit)) {
               setCollageZoomEditCell(hit)
             }
           }}
@@ -2048,6 +2293,7 @@ export function CanvasStage({
             if (hit !== null) {
               setSelectedId(null)
               setSelectedCollageCell(hit)
+              if (collage && isCollageCellLocked(collage, hit)) return
               if (!collage?.photos[hit]) {
                 openTemplateCellReplacePicker(hit)
                 return
@@ -2069,6 +2315,18 @@ export function CanvasStage({
         >
           <canvas ref={canvasElRef} className="block" />
         </div>
+
+        {showOverlayElementToolbar && selectedOverlay && image && imageBox.width > 0 && (
+          <OverlayElementFloatingPill
+            item={selectedOverlay}
+            imageBox={imageBox}
+            imageNaturalWidth={image.width}
+          />
+        )}
+
+        {showBackgroundToolbar && imageBox.width > 0 && (
+          <BackgroundReplaceOverlay imageBox={imageBox} />
+        )}
 
         {isTemplateQuickReplaceActive && collage && (
           <TemplatePhotoReplaceOverlay
@@ -2112,6 +2370,7 @@ export function CanvasStage({
           !isCropping &&
           !isMosaicMode &&
           !isCutoutMode &&
+          !isBlurMode &&
           collageZoomEditCell === null &&
           imageBox.width > 0 && (
             <CollageCanvasOverlay
@@ -2122,12 +2381,28 @@ export function CanvasStage({
             />
           )}
 
+        {image &&
+          collage &&
+          !collage.activeStaticTemplateId &&
+          activeTab !== 'collage' &&
+          !(activeTab === 'templates' && templatePhotoEditMode) &&
+          !isCropping &&
+          !isMosaicMode &&
+          !isCutoutMode &&
+          !isBlurMode &&
+          collageZoomEditCell === null &&
+          imageBox.width > 0 && <CollageEmptySlotsOverlay imageBox={imageBox} />}
+
         {image && collage && collageZoomEditCell !== null && imageBox.width > 0 && (
           <CellZoomEditOverlay key={collageZoomEditCell} imageBox={imageBox} />
         )}
 
         {image && isCutoutMode && imageBox.width > 0 && (
           <CutoutCanvasOverlay imageBox={imageBox} previewSrc={previewSrc} />
+        )}
+
+        {image && isBlurMode && imageBox.width > 0 && (
+          <BlurCanvasOverlay imageBox={imageBox} previewSrc={previewSrc} />
         )}
 
         {image && isCropping && (
@@ -2220,7 +2495,9 @@ export function CanvasStage({
       {image && (
         <div
           className={`pointer-events-none sticky left-0 right-0 z-10 flex items-center justify-end px-2 sm:bottom-3 sm:justify-between sm:px-4 ${
-            showImageEditToolbar ? 'bottom-16' : 'bottom-2'
+            showImageEditToolbar || showBackgroundToolbar || showOverlayElementToolbar
+              ? 'bottom-16'
+              : 'bottom-2'
           }`}
         >
           <div className="pointer-events-auto hidden items-center gap-2 rounded-lg border border-slate-200/90 bg-white/90 px-2.5 py-1.5 text-[11px] font-medium text-slate-600 shadow-sm backdrop-blur-md dark:border-slate-800 dark:bg-slate-900/90 dark:text-slate-300 sm:flex">

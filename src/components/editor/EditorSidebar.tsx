@@ -9,6 +9,7 @@ import {
   FlaskConical,
   Frame,
   Home,
+  Image as ImageIcon,
   LayoutGrid,
   LayoutTemplate,
   Shapes,
@@ -24,12 +25,16 @@ import { useEditorStore } from '@/store/editorStore'
 import { DEFAULT_ADJUSTMENTS, DEFAULT_FILTER, DEFAULT_FRAME } from '@/types/editor'
 import type { EditorTab } from '@/types/editor'
 import { AdjustmentsPanel } from './panels/AdjustmentsPanel'
+import { BackgroundPanel } from './panels/BackgroundPanel'
+import { CellAdjustPanel } from './panels/CellAdjustPanel'
 import { CollagePanel, type MobileCollageDrawerTab } from './panels/CollagePanel'
 import { CropPanel } from './panels/CropPanel'
 import { FiltersPanel } from './panels/FiltersPanel'
 import { FramesPanel } from './panels/FramesPanel'
+import { ShadowsPanel } from './panels/ShadowsPanel'
 import { ShapesPanel } from './panels/ShapesPanel'
 import { TemplatesPanel, type MobileTemplatesDrawerTab } from './panels/TemplatesPanel'
+import { TextEffectsPanel } from './panels/TextEffectsPanel'
 import { TextPanel } from './panels/TextPanel'
 import { ConfirmDiscardModal } from './ui/ConfirmDiscardModal'
 
@@ -82,6 +87,12 @@ const NAV_TABS: Array<{
     Icon: LayoutTemplate,
   },
   {
+    id: 'background',
+    label: 'Background',
+    description: 'Solid colors & preset background images',
+    Icon: ImageIcon,
+  },
+  {
     id: 'shapes',
     label: 'Shapes',
     description: 'Customizable vector shapes & strokes',
@@ -112,6 +123,12 @@ export function EditorSidebar({
   const setSelectedCollageCell = useEditorStore((s) => s.setSelectedCollageCell)
   const setCollageZoomEditCell = useEditorStore((s) => s.setCollageZoomEditCell)
   const setTemplatePhotoEditMode = useEditorStore((s) => s.setTemplatePhotoEditMode)
+  const shadowsPanelOpen = useEditorStore((s) => s.shadowsPanelOpen)
+  const setShadowsPanelOpen = useEditorStore((s) => s.setShadowsPanelOpen)
+  const textEffectsPanelOpen = useEditorStore((s) => s.textEffectsPanelOpen)
+  const setTextEffectsPanelOpen = useEditorStore((s) => s.setTextEffectsPanelOpen)
+  const cellAdjustPanelOpen = useEditorStore((s) => s.cellAdjustPanelOpen)
+  const setCellAdjustPanelOpen = useEditorStore((s) => s.setCellAdjustPanelOpen)
   const [collapsed, setCollapsed] = useState(false)
   const [mobileExpanded, setMobileExpanded] = useState(false)
   const [panelWidth, setPanelWidth] = useState(276)
@@ -165,12 +182,18 @@ export function EditorSidebar({
 
   const promptOpen = showUploadPrompt && !image
 
+  const closeMobilePanelOnly = () => {
+    if (typeof window !== 'undefined' && window.innerWidth < 768) {
+      setCollapsed(true)
+    }
+  }
+
   return (
     <aside className="relative flex w-full min-w-0 max-w-full shrink-0 flex-col-reverse overflow-hidden bg-transparent md:h-auto md:w-auto md:overflow-visible md:flex-row md:border-r md:border-slate-200 md:bg-white dark:md:border-slate-800 dark:md:bg-[#161922]">
       {/* Navigation Rail: horizontal scrollable bottom bar (5 visible at once) on mobile, vertical left rail on tablet/desktop */}
       <nav
         aria-label="Editor tools"
-        className={`no-scrollbar w-full min-w-0 max-w-full shrink-0 snap-x snap-mandatory items-center justify-start gap-0 overflow-x-auto border-t border-slate-200 bg-white/95 px-0 py-1.5 pb-[max(0.375rem,env(safe-area-inset-bottom))] backdrop-blur-md dark:border-slate-800 dark:bg-[#11131a]/95 md:flex md:w-[68px] md:snap-none md:flex-col md:justify-start md:gap-1 md:overflow-y-auto md:border-t-0 md:border-r md:bg-slate-50/95 md:px-1.5 md:py-3 dark:md:bg-[#11131a] lg:w-[74px] ${
+        className={`no-scrollbar w-full min-w-0 max-w-full shrink-0 snap-x snap-mandatory items-center justify-start gap-0 overflow-x-auto border-t border-slate-200 bg-white/95 px-0 py-1.5 pb-[max(0.375rem,env(safe-area-inset-bottom))] backdrop-blur-md dark:border-slate-800 dark:bg-[#11131a]/95 md:flex md:w-[76px] md:snap-none md:flex-col md:justify-start md:gap-1 md:overflow-y-auto md:border-t-0 md:border-r md:bg-slate-50/95 md:px-1.5 md:py-3 dark:md:bg-[#11131a] lg:w-[84px] ${
           hideMobileMainRail ? 'hidden' : 'flex'
         }`}
       >
@@ -184,7 +207,7 @@ export function EditorSidebar({
               }}
               type="button"
               onClick={() => {
-                if (!image && id !== 'collage' && id !== 'templates') {
+                if (!image && id !== 'collage' && id !== 'templates' && id !== 'background') {
                   setActiveTab(id)
                   setCollapsed(false)
                   setShowUploadPrompt(true)
@@ -216,7 +239,7 @@ export function EditorSidebar({
               >
                 <Icon className="h-[18px] w-[18px] md:h-5 md:w-5" strokeWidth={1.8} />
               </span>
-              <span className="w-full truncate text-center text-[10.5px] font-semibold tracking-tight md:text-[11px]">
+              <span className="w-full truncate px-0.5 text-center text-[10.5px] font-semibold tracking-tight md:text-[10.5px]">
                 {label}
               </span>
             </button>
@@ -314,7 +337,7 @@ export function EditorSidebar({
                           setActiveTab(id)
                           setCollapsed(false)
                           onCloseMobileMenu()
-                          if (!image && id !== 'collage' && id !== 'templates') {
+                          if (!image && id !== 'collage' && id !== 'templates' && id !== 'background') {
                             setShowUploadPrompt(true)
                           }
                         }}
@@ -360,16 +383,18 @@ export function EditorSidebar({
       )}
 
       {/* Active Tool Panel Drawer: bottom sheet on mobile, fixed side panel on md+ */}
-      {!collapsed && (
+      {(!collapsed || shadowsPanelOpen || textEffectsPanelOpen || cellAdjustPanelOpen) && (
         <div
           ref={panelRef}
           style={{ '--editor-panel-width': `${panelWidth}px` } as CSSProperties}
           className={`${
-            !image && activeTab !== 'collage' && activeTab !== 'templates' ? 'hidden md:flex' : 'flex'
+            !image && activeTab !== 'collage' && activeTab !== 'templates' && activeTab !== 'background'
+              ? 'hidden md:flex'
+              : 'flex'
           } ${hideMobileMainRail ? 'pb-[62px] md:pb-0' : ''} relative w-full min-w-0 max-w-full flex-col overflow-hidden rounded-t-2xl border-t border-slate-200/90 bg-white shadow-[0_-8px_28px_rgba(15,23,42,0.08)] dark:border-slate-800 dark:bg-[#161922] dark:shadow-[0_-8px_28px_rgba(0,0,0,0.45)] md:h-auto md:max-h-none md:w-[var(--editor-panel-width)] md:rounded-none md:border-t-0 md:shadow-none dark:md:shadow-none`}
         >
           {/* Mobile Bottom-Sheet Header */}
-          {(image || activeTab === 'collage' || activeTab === 'templates') &&
+          {(image || activeTab === 'collage' || activeTab === 'templates' || activeTab === 'background') &&
             (activeTab === 'templates' && mobileTemplatesTab === 'browse' ? (
               <div className="relative flex shrink-0 items-center justify-between border-b border-slate-100 px-3 pt-3 pb-2 dark:border-slate-800/90 md:hidden">
                 <span
@@ -547,7 +572,12 @@ export function EditorSidebar({
 
           <div
             onClick={() => {
-              if (!image && activeTab !== 'collage' && activeTab !== 'templates') {
+              if (
+                !image &&
+                activeTab !== 'collage' &&
+                activeTab !== 'templates' &&
+                activeTab !== 'background'
+              ) {
                 setShowUploadPrompt(true)
               }
             }}
@@ -558,29 +588,50 @@ export function EditorSidebar({
                   : 'h-[42dvh] min-h-[260px] max-h-[340px] p-3 sm:p-4'
                 : activeTab === 'adjust' || activeTab === 'filters' || activeTab === 'crop'
                   ? 'h-auto max-h-[38dvh] px-3 pt-1 pb-2.5'
-                  : activeTab === 'collage' || activeTab === 'templates'
+                  : activeTab === 'collage' || activeTab === 'templates' || activeTab === 'background'
                     ? mobileExpanded
                       ? 'h-[64dvh] max-h-[540px] p-3 sm:p-4'
                       : 'h-[40dvh] min-h-[250px] max-h-[340px] p-3 sm:p-4'
                     : mobileExpanded
                       ? 'h-[50dvh] max-h-[450px] p-3 sm:p-4'
                       : 'h-[33dvh] min-h-[220px] max-h-[290px] p-3 sm:p-4'
-            } ${!image && activeTab !== 'collage' && activeTab !== 'templates' ? 'cursor-pointer' : ''}`}
+            } ${
+              !image &&
+              activeTab !== 'collage' &&
+              activeTab !== 'templates' &&
+              activeTab !== 'background'
+                ? 'cursor-pointer'
+                : ''
+            }`}
           >
             <div
-              aria-disabled={!image && activeTab !== 'collage' && activeTab !== 'templates'}
+              aria-disabled={
+                !image &&
+                activeTab !== 'collage' &&
+                activeTab !== 'templates' &&
+                activeTab !== 'background'
+              }
               className={
-                !image && activeTab !== 'collage' && activeTab !== 'templates'
+                !image &&
+                activeTab !== 'collage' &&
+                activeTab !== 'templates' &&
+                activeTab !== 'background'
                   ? 'pointer-events-none select-none opacity-55'
                   : undefined
               }
             >
-              {activeTab === 'crop' ? (
-                <CropPanel onCloseMobilePanel={() => setCollapsed(true)} />
+              {shadowsPanelOpen ? (
+                <ShadowsPanel />
+              ) : textEffectsPanelOpen ? (
+                <TextEffectsPanel />
+              ) : cellAdjustPanelOpen ? (
+                <CellAdjustPanel />
+              ) : activeTab === 'crop' ? (
+                <CropPanel onCloseMobilePanel={closeMobilePanelOnly} />
               ) : activeTab === 'adjust' ? (
-                <AdjustmentsPanel onCloseMobilePanel={() => setCollapsed(true)} />
+                <AdjustmentsPanel onCloseMobilePanel={closeMobilePanelOnly} />
               ) : activeTab === 'filters' ? (
-                <FiltersPanel onCloseMobilePanel={() => setCollapsed(true)} />
+                <FiltersPanel onCloseMobilePanel={closeMobilePanelOnly} />
               ) : activeTab === 'frames' ? (
                 <FramesPanel />
               ) : activeTab === 'text' ? (
@@ -595,6 +646,8 @@ export function EditorSidebar({
                     setCollapsed(false)
                   }}
                 />
+              ) : activeTab === 'background' ? (
+                <BackgroundPanel />
               ) : (
                 <ShapesPanel />
               )}
@@ -628,7 +681,12 @@ export function EditorSidebar({
       {/* Desktop / Tablet Collapse Toggle Handle */}
       <button
         type="button"
-        onClick={() => setCollapsed((v) => !v)}
+        onClick={() => {
+          if (shadowsPanelOpen) setShadowsPanelOpen(false)
+          if (textEffectsPanelOpen) setTextEffectsPanelOpen(false)
+          if (cellAdjustPanelOpen) setCellAdjustPanelOpen(false)
+          setCollapsed((v) => !v)
+        }}
         title={collapsed ? 'Expand panel' : 'Collapse panel'}
         aria-label={collapsed ? 'Expand panel' : 'Collapse panel'}
         className="absolute top-1/2 -right-3.5 z-20 hidden h-12 w-3.5 -translate-y-1/2 cursor-pointer items-center justify-center rounded-r-md border border-l-0 border-slate-200 bg-white text-slate-500 shadow-xs transition hover:text-slate-800 dark:border-slate-700 dark:bg-[#161922] dark:text-slate-400 dark:hover:text-slate-100 md:flex"

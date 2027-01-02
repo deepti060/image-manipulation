@@ -1,6 +1,6 @@
 'use client'
 
-import { ChevronDown, ChevronUp, FlaskConical, RotateCcw } from 'lucide-react'
+import { Check, ChevronDown, ChevronUp, FlaskConical, RotateCcw } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import {
   generateFilterThumbnails,
@@ -46,8 +46,11 @@ export function FiltersPanel({
   const [mobileCategory, setMobileCategory] = useState<FilterCategoryId>(FILTER_CATEGORIES[0].id)
   const [applying, setApplying] = useState(false)
   const [applyError, setApplyError] = useState<string | null>(null)
+  const [appliedSignature, setAppliedSignature] = useState<string | null>(null)
+  const [appliedCanvasNotice, setAppliedCanvasNotice] = useState<string | null>(null)
 
   const renderSeqRef = useRef(0)
+  const appliedNoticeTimerRef = useRef<number | null>(null)
   const previewRafRef = useRef<number | null>(null)
   const pendingCollageRef = useRef<CollageState | null>(null)
   const mobileStripRef = useRef<HTMLDivElement | null>(null)
@@ -127,6 +130,9 @@ export function FiltersPanel({
       if (scrollSpyRafRef.current !== null) {
         cancelAnimationFrame(scrollSpyRafRef.current)
       }
+      if (appliedNoticeTimerRef.current !== null) {
+        window.clearTimeout(appliedNoticeTimerRef.current)
+      }
     }
   }, [])
 
@@ -170,12 +176,32 @@ export function FiltersPanel({
     })
   }
 
-  const commitCellCollage = (nextCollage: CollageState, recordHistory = true, preview = false) => {
+  const currentFilterSignature = isEditingCell
+    ? `cell-${selectedCollageCell}:${activeFilter.preset}:${activeFilter.intensity}`
+    : `all:${activeFilter.preset}:${activeFilter.intensity}`
+  const isCurrentEffectApplied =
+    activeFilter.preset !== 'none' && appliedSignature === currentFilterSignature
+
+  const showAppliedCanvasNotice = (label: string) => {
+    if (appliedNoticeTimerRef.current !== null) {
+      window.clearTimeout(appliedNoticeTimerRef.current)
+    }
+    setAppliedCanvasNotice(label)
+    appliedNoticeTimerRef.current = window.setTimeout(() => {
+      appliedNoticeTimerRef.current = null
+      setAppliedCanvasNotice(null)
+    }, 2600)
+  }
+
+  const commitCellCollage = async (
+    nextCollage: CollageState,
+    recordHistory = true,
+    preview = false,
+  ) => {
     const seq = ++renderSeqRef.current
-    void renderCollageImage(nextCollage, preview ? { preview: true } : undefined).then((rendered) => {
-      if (seq !== renderSeqRef.current) return
-      setCollage(nextCollage, rendered, recordHistory)
-    })
+    const rendered = await renderCollageImage(nextCollage, preview ? { preview: true } : undefined)
+    if (seq !== renderSeqRef.current) return
+    setCollage(nextCollage, rendered, recordHistory)
   }
 
   const updateCellFilter = (
@@ -222,8 +248,10 @@ export function FiltersPanel({
   }
 
   const handleResetActiveFilter = () => {
+    setAppliedSignature(null)
+    setAppliedCanvasNotice(null)
     if (isEditingCell) {
-      updateCellFilter({ preset: 'none', intensity: 100 }, true, false)
+      void updateCellFilter({ preset: 'none', intensity: 100 }, true, false)
     } else {
       resetFilter()
     }
@@ -240,6 +268,7 @@ export function FiltersPanel({
       setApplyError(null)
       try {
         await commitCellCollage(collage, true, false)
+        setAppliedSignature(currentFilterSignature)
       } catch {
         setApplyError('Could not apply this effect. Try again or use a smaller image.')
       } finally {
@@ -249,6 +278,9 @@ export function FiltersPanel({
     }
 
     if (!image || !hasPendingAdjustments(adjustments, filter, frame) || applying) return
+    const appliedPresetLabel =
+      FILTER_CATEGORIES.flatMap((c) => c.presets).find((p) => p.id === filter.preset)?.label ??
+      'Effect'
     setApplying(true)
     setApplyError(null)
     try {
@@ -266,6 +298,8 @@ export function FiltersPanel({
         filter: { ...DEFAULT_FILTER },
         frame: { ...DEFAULT_FRAME },
       })
+      setAppliedSignature(null)
+      showAppliedCanvasNotice(`${appliedPresetLabel} applied`)
     } catch {
       setApplyError('Could not apply this effect. Try again or use a smaller image.')
     } finally {
@@ -281,6 +315,17 @@ export function FiltersPanel({
         </p>
       )}
 
+      {appliedCanvasNotice && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="flex items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1.5 text-xs font-semibold text-emerald-700 dark:border-emerald-500/40 dark:bg-emerald-500/15 dark:text-emerald-300"
+        >
+          <Check className="h-3.5 w-3.5 shrink-0" />
+          <span>{appliedCanvasNotice}</span>
+        </div>
+      )}
+
       {/* MOBILE (< md): Compact Fotor-style Horizontal Filter Browser */}
       <div className="flex flex-col gap-2.5 md:hidden">
         <ApplyCancelActions
@@ -291,14 +336,20 @@ export function FiltersPanel({
             cancelLabel={activeFilter.preset !== 'none' ? 'Reset filter' : 'Close filters panel'}
             onApply={() => void handleApply()}
             applyDisabled={activeFilter.preset === 'none' || applying}
-            applyLabel="Apply filter"
+            applyCompleted={isCurrentEffectApplied}
+            applyLabel={isCurrentEffectApplied ? 'Effect applied' : 'Apply filter'}
           >
           <div className="flex items-center gap-1.5">
             <span className="text-xs font-bold text-slate-800 dark:text-slate-100">Filters</span>
             {selectedCellPhoto && selectedCollageCell !== null && (
-              <span className="rounded-full bg-teal-50 px-1.5 py-0.5 text-[9.5px] font-semibold text-teal-700 dark:bg-teal-500/15 dark:text-teal-300">
-                {isEditingCell ? `#${selectedCollageCell + 1}` : 'All'}
-              </span>
+              <button
+                type="button"
+                onClick={() => setApplyScope((prev) => (prev === 'cell' ? 'all' : 'cell'))}
+                title="Switch between selected photo and whole canvas"
+                className="cursor-pointer rounded-full bg-teal-50 px-2 py-0.5 text-[10px] font-semibold text-teal-700 transition hover:bg-teal-100 dark:bg-teal-500/15 dark:text-teal-300"
+              >
+                {isEditingCell ? `Photo #${selectedCollageCell + 1}` : 'All'}
+              </button>
             )}
           </div>
         </ApplyCancelActions>
@@ -641,8 +692,9 @@ export function FiltersPanel({
                               className="[&>button]:h-8 [&>button]:py-0"
                               onApply={() => void handleApply()}
                               applyDisabled={applying}
+                              applyCompleted={isCurrentEffectApplied}
                               applyLabel="Apply filter"
-                              applyText={applying ? 'Applying...' : 'Apply'}
+                              applyText={applying ? 'Applying...' : isCurrentEffectApplied ? 'Applied' : 'Apply'}
                               onCancel={handleResetActiveFilter}
                               cancelLabel="Reset filter"
                             />

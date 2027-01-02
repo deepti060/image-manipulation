@@ -1,18 +1,26 @@
 'use client'
 
 import { ChevronDown, ChevronUp, RotateCcw } from 'lucide-react'
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import {
   hasPendingAdjustments,
   renderProcessedDataUrl,
 } from '@/lib/imageProcessing/adjustments'
+import { renderCollageImage } from '@/lib/imageProcessing/collage'
 import {
   FRAME_CATEGORIES,
   type FrameGroupSection,
   type FrameOption,
 } from '@/lib/imageProcessing/frames'
 import { useEditorStore } from '@/store/editorStore'
-import { DEFAULT_ADJUSTMENTS, DEFAULT_FILTER, DEFAULT_FRAME, type FrameCategoryId } from '@/types/editor'
+import {
+  DEFAULT_ADJUSTMENTS,
+  DEFAULT_FILTER,
+  DEFAULT_FRAME,
+  type CollageState,
+  type FrameCategoryId,
+  type FrameSettings,
+} from '@/types/editor'
 import { ColorPickerGrid } from '../ui/ColorPickerGrid'
 import { RangeSlider } from '../ui/RangeSlider'
 import { ApplyCancelActions } from '../ui/ApplyCancelActions'
@@ -258,13 +266,17 @@ const INITIAL_FRAME_LIMIT = 9
 
 export function FramesPanel() {
   const image = useEditorStore((s) => s.image)
+  const collage = useEditorStore((s) => s.collage)
+  const selectedCollageCell = useEditorStore((s) => s.selectedCollageCell)
   const adjustments = useEditorStore((s) => s.adjustments)
   const filter = useEditorStore((s) => s.filter)
   const frame = useEditorStore((s) => s.frame)
   const setFrame = useEditorStore((s) => s.setFrame)
   const resetFrame = useEditorStore((s) => s.resetFrame)
+  const setCollage = useEditorStore((s) => s.setCollage)
   const commitState = useEditorStore((s) => s.commitState)
 
+  const [applyScope, setApplyScope] = useState<'cell' | 'all'>('cell')
   const [openCategory, setOpenCategory] = useState<FrameCategoryId | null>(null)
   const [expandedCategories, setExpandedCategories] = useState<
     Partial<Record<FrameCategoryId, boolean>>
@@ -272,9 +284,100 @@ export function FramesPanel() {
   const [applying, setApplying] = useState(false)
   const [applyError, setApplyError] = useState<string | null>(null)
 
-  const isActive = frame.style !== 'none'
+  const renderSeqRef = useRef(0)
+  const previewRafRef = useRef<number | null>(null)
+  const pendingCollageRef = useRef<CollageState | null>(null)
+
+  const selectedCellPhoto =
+    collage && selectedCollageCell !== null ? (collage.photos[selectedCollageCell] ?? null) : null
+  const isEditingCell = Boolean(selectedCellPhoto && applyScope === 'cell')
+  const activeFrame: FrameSettings = isEditingCell
+    ? (selectedCellPhoto?.frame ?? DEFAULT_FRAME)
+    : frame
+
+  const commitCellCollage = (nextCollage: CollageState, recordHistory = true, preview = false) => {
+    const seq = ++renderSeqRef.current
+    void renderCollageImage(nextCollage, preview ? { preview: true } : undefined).then((rendered) => {
+      if (seq !== renderSeqRef.current) return
+      setCollage(nextCollage, rendered, recordHistory)
+    })
+  }
+
+  const updateActiveFrame = (
+    partial: Partial<FrameSettings>,
+    recordHistory = true,
+    preview = false,
+  ) => {
+    if (!isEditingCell || !collage || selectedCollageCell === null || !selectedCellPhoto) {
+      setFrame(partial)
+      return
+    }
+    const nextFrame: FrameSettings = {
+      ...(selectedCellPhoto.frame ?? DEFAULT_FRAME),
+      ...partial,
+    }
+    const nextCollage: CollageState = {
+      ...collage,
+      photos: {
+        ...collage.photos,
+        [selectedCollageCell]: {
+          ...selectedCellPhoto,
+          frame: nextFrame,
+        },
+      },
+    }
+    if (preview) {
+      pendingCollageRef.current = nextCollage
+      if (previewRafRef.current !== null) return
+      previewRafRef.current = requestAnimationFrame(() => {
+        previewRafRef.current = null
+        const latest = pendingCollageRef.current
+        if (!latest) return
+        commitCellCollage(latest, false, true)
+      })
+      return
+    }
+    commitCellCollage(nextCollage, recordHistory, false)
+  }
+
+  const flushCellSlider = () => {
+    if (!isEditingCell) return
+    if (previewRafRef.current !== null) {
+      cancelAnimationFrame(previewRafRef.current)
+      previewRafRef.current = null
+    }
+    const latest = pendingCollageRef.current
+    pendingCollageRef.current = null
+    if (latest) {
+      commitCellCollage(latest, true, false)
+    }
+  }
+
+  const resetActiveFrame = () => {
+    if (isEditingCell && collage && selectedCollageCell !== null && selectedCellPhoto) {
+      const nextCollage: CollageState = {
+        ...collage,
+        photos: {
+          ...collage.photos,
+          [selectedCollageCell]: {
+            ...selectedCellPhoto,
+            frame: { ...DEFAULT_FRAME },
+          },
+        },
+      }
+      commitCellCollage(nextCollage, true, false)
+      return
+    }
+    resetFrame()
+  }
+
+  const isActive = activeFrame.style !== 'none'
 
   const handleApply = async () => {
+    if (isEditingCell) {
+      flushCellSlider()
+      return
+    }
     if (!image || !hasPendingAdjustments(adjustments, filter, frame) || applying) return
     setApplying(true)
     setApplyError(null)
@@ -307,22 +410,29 @@ export function FramesPanel() {
       {applyError && <p role="alert" className="text-xs text-rose-600 dark:text-rose-300">{applyError}</p>}
       <ApplyCancelActions
         className="md:hidden"
-        onCancel={resetFrame}
+        onCancel={resetActiveFrame}
         cancelLabel="Reset frame"
         onApply={() => void handleApply()}
-        applyDisabled={!hasPendingAdjustments(adjustments, filter, frame) || applying}
+        applyDisabled={applying}
         applyLabel="Apply edits"
       >
         <span className="text-xs font-bold text-slate-800 dark:text-slate-100">Frames</span>
       </ApplyCancelActions>
       <div className="hidden items-center justify-between md:flex">
-        <h2 className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-          Frames
-        </h2>
+        <div className="flex items-center gap-2">
+          <h2 className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+            Frames
+          </h2>
+          {selectedCellPhoto && selectedCollageCell !== null && (
+            <span className="rounded-full bg-teal-50 px-2 py-0.5 text-[10px] font-semibold text-teal-700 dark:bg-teal-500/15 dark:text-teal-300">
+              {isEditingCell ? `Photo #${selectedCollageCell + 1}` : 'All'}
+            </span>
+          )}
+        </div>
         {isActive && (
           <button
             type="button"
-            onClick={resetFrame}
+            onClick={resetActiveFrame}
             className="flex cursor-pointer items-center gap-1 text-[11px] font-medium text-slate-500 transition hover:text-teal-600 dark:text-slate-400 dark:hover:text-teal-400"
           >
             <RotateCcw className="h-3 w-3" />
@@ -330,6 +440,34 @@ export function FramesPanel() {
           </button>
         )}
       </div>
+
+      {/* Scope switcher when a collage/template cell photo is selected */}
+      {selectedCellPhoto && selectedCollageCell !== null && (
+        <div className="grid grid-cols-2 gap-1 rounded-lg border border-slate-200 bg-slate-50 p-1 dark:border-slate-700 dark:bg-slate-900/60">
+          <button
+            type="button"
+            onClick={() => setApplyScope('cell')}
+            className={`cursor-pointer rounded-md py-1 text-[11px] font-semibold transition ${
+              isEditingCell
+                ? 'bg-teal-600 text-white shadow-2xs'
+                : 'text-slate-600 hover:bg-white dark:text-slate-300 dark:hover:bg-slate-800'
+            }`}
+          >
+            Photo #{selectedCollageCell + 1} Only
+          </button>
+          <button
+            type="button"
+            onClick={() => setApplyScope('all')}
+            className={`cursor-pointer rounded-md py-1 text-[11px] font-semibold transition ${
+              !isEditingCell
+                ? 'bg-teal-600 text-white shadow-2xs'
+                : 'text-slate-600 hover:bg-white dark:text-slate-300 dark:hover:bg-slate-800'
+            }`}
+          >
+            Whole Canvas
+          </button>
+        </div>
+      )}
 
       {/* Grouped Accordion Sections: Classic & Stylish */}
       {sections.map((section) => {
@@ -342,11 +480,11 @@ export function FramesPanel() {
 
             {categories.map((category) => {
               const isOpen = openCategory === category.id
-              const activeOption = category.options.find((o) => o.id === frame.style)
+              const activeOption = category.options.find((o) => o.id === activeFrame.style)
               const hasActiveInCat = Boolean(activeOption)
               const coverOption = category.options[0]
               const isPolaroidCategory = category.id === 'polaroid'
-              const isShadowInteractive = frame.style === 'shadow'
+              const isShadowInteractive = activeFrame.style === 'shadow'
               const hasMore = category.options.length > INITIAL_FRAME_LIMIT
               const isExpanded = Boolean(expandedCategories[category.id])
               const visibleOptions =
@@ -364,8 +502,8 @@ export function FramesPanel() {
                     onClick={() => {
                       const nextOpen = isOpen ? null : category.id
                       setOpenCategory(nextOpen)
-                      if (nextOpen === 'polaroid' && !frame.style.startsWith('polaroid')) {
-                        setFrame({
+                      if (nextOpen === 'polaroid' && !activeFrame.style.startsWith('polaroid')) {
+                        updateActiveFrame({
                           style: 'polaroid',
                           color: DEFAULT_FRAME.color,
                           innerColor: DEFAULT_FRAME.innerColor,
@@ -374,8 +512,8 @@ export function FramesPanel() {
                           polaroidRadius: DEFAULT_FRAME.polaroidRadius,
                           captionSize: DEFAULT_FRAME.captionSize,
                         })
-                      } else if (nextOpen === 'shadow' && !frame.style.startsWith('shadow')) {
-                        setFrame({
+                      } else if (nextOpen === 'shadow' && !activeFrame.style.startsWith('shadow')) {
+                        updateActiveFrame({
                           style: 'shadow',
                           color: DEFAULT_FRAME.color,
                           shadowBorderSize: DEFAULT_FRAME.shadowBorderSize,
@@ -414,15 +552,15 @@ export function FramesPanel() {
                     <div className="flex flex-col gap-3 border-t border-slate-100 p-2.5 dark:border-slate-800">
                       <div className="grid grid-cols-3 gap-1.5">
                         {visibleOptions.map((opt) => {
-                          const selected = frame.style === opt.id
+                          const selected = activeFrame.style === opt.id
                           return (
                             <button
                               key={opt.id}
                               type="button"
                               onClick={() =>
-                                setFrame({
+                                updateActiveFrame({
                                   style: opt.id,
-                                  color: opt.defaultColor ?? frame.color,
+                                  color: opt.defaultColor ?? activeFrame.color,
                                   ...(isPolaroidCategory
                                     ? {
                                         innerColor: opt.accentColor ?? DEFAULT_FRAME.innerColor,
@@ -493,11 +631,16 @@ export function FramesPanel() {
                                 label="Border Size"
                                 min={0}
                                 max={100}
-                                value={frame.shadowBorderSize}
+                                value={activeFrame.shadowBorderSize}
                                 defaultValue={DEFAULT_FRAME.shadowBorderSize}
-                                onChange={(shadowBorderSize) => setFrame({ shadowBorderSize })}
+                                onInteractionEnd={flushCellSlider}
+                                onChange={(shadowBorderSize) =>
+                                  updateActiveFrame({ shadowBorderSize }, false, true)
+                                }
                                 onReset={() =>
-                                  setFrame({ shadowBorderSize: DEFAULT_FRAME.shadowBorderSize })
+                                  updateActiveFrame({
+                                    shadowBorderSize: DEFAULT_FRAME.shadowBorderSize,
+                                  })
                                 }
                               />
 
@@ -507,11 +650,16 @@ export function FramesPanel() {
                                 min={0}
                                 max={100}
                                 unit="%"
-                                value={frame.shadowIntensity}
+                                value={activeFrame.shadowIntensity}
                                 defaultValue={DEFAULT_FRAME.shadowIntensity}
-                                onChange={(shadowIntensity) => setFrame({ shadowIntensity })}
+                                onInteractionEnd={flushCellSlider}
+                                onChange={(shadowIntensity) =>
+                                  updateActiveFrame({ shadowIntensity }, false, true)
+                                }
                                 onReset={() =>
-                                  setFrame({ shadowIntensity: DEFAULT_FRAME.shadowIntensity })
+                                  updateActiveFrame({
+                                    shadowIntensity: DEFAULT_FRAME.shadowIntensity,
+                                  })
                                 }
                               />
 
@@ -521,11 +669,14 @@ export function FramesPanel() {
                                 min={0}
                                 max={360}
                                 unit="°"
-                                value={frame.shadowAngle}
+                                value={activeFrame.shadowAngle}
                                 defaultValue={DEFAULT_FRAME.shadowAngle}
-                                onChange={(shadowAngle) => setFrame({ shadowAngle })}
+                                onInteractionEnd={flushCellSlider}
+                                onChange={(shadowAngle) =>
+                                  updateActiveFrame({ shadowAngle }, false, true)
+                                }
                                 onReset={() =>
-                                  setFrame({ shadowAngle: DEFAULT_FRAME.shadowAngle })
+                                  updateActiveFrame({ shadowAngle: DEFAULT_FRAME.shadowAngle })
                                 }
                               />
 
@@ -534,35 +685,40 @@ export function FramesPanel() {
                                 label="Distance"
                                 min={0}
                                 max={30}
-                                value={frame.shadowDistance}
+                                value={activeFrame.shadowDistance}
                                 defaultValue={DEFAULT_FRAME.shadowDistance}
-                                onChange={(shadowDistance) => setFrame({ shadowDistance })}
+                                onInteractionEnd={flushCellSlider}
+                                onChange={(shadowDistance) =>
+                                  updateActiveFrame({ shadowDistance }, false, true)
+                                }
                                 onReset={() =>
-                                  setFrame({ shadowDistance: DEFAULT_FRAME.shadowDistance })
+                                  updateActiveFrame({
+                                    shadowDistance: DEFAULT_FRAME.shadowDistance,
+                                  })
                                 }
                               />
 
                               <ShadowColorRow
                                 label="Shadow Color"
-                                value={frame.shadowColor}
-                                onChange={(shadowColor) => setFrame({ shadowColor })}
+                                value={activeFrame.shadowColor}
+                                onChange={(shadowColor) => updateActiveFrame({ shadowColor })}
                               />
 
                               <ShadowColorRow
                                 label="Background Color"
-                                value={frame.color}
-                                dimmed={frame.transparentBorder}
+                                value={activeFrame.color}
+                                dimmed={activeFrame.transparentBorder}
                                 onChange={(color) =>
-                                  setFrame({ color, transparentBorder: false })
+                                  updateActiveFrame({ color, transparentBorder: false })
                                 }
                               />
 
                               <label className="flex cursor-pointer items-center gap-2 pt-0.5 text-xs font-medium text-slate-600 select-none dark:text-slate-300">
                                 <input
                                   type="checkbox"
-                                  checked={frame.transparentBorder}
+                                  checked={activeFrame.transparentBorder}
                                   onChange={(e) =>
-                                    setFrame({ transparentBorder: e.target.checked })
+                                    updateActiveFrame({ transparentBorder: e.target.checked })
                                   }
                                   className="h-3.5 w-3.5 cursor-pointer rounded border-slate-300 accent-teal-600 dark:border-slate-600"
                                 />
@@ -576,10 +732,15 @@ export function FramesPanel() {
                                 label="Outer Size"
                                 min={0}
                                 max={100}
-                                value={frame.outerSize}
+                                value={activeFrame.outerSize}
                                 defaultValue={DEFAULT_FRAME.outerSize}
-                                onChange={(outerSize) => setFrame({ outerSize })}
-                                onReset={() => setFrame({ outerSize: DEFAULT_FRAME.outerSize })}
+                                onInteractionEnd={flushCellSlider}
+                                onChange={(outerSize) =>
+                                  updateActiveFrame({ outerSize }, false, true)
+                                }
+                                onReset={() =>
+                                  updateActiveFrame({ outerSize: DEFAULT_FRAME.outerSize })
+                                }
                               />
 
                               <RangeSlider
@@ -587,10 +748,15 @@ export function FramesPanel() {
                                 label="Inner Size"
                                 min={0}
                                 max={100}
-                                value={frame.innerSize}
+                                value={activeFrame.innerSize}
                                 defaultValue={DEFAULT_FRAME.innerSize}
-                                onChange={(innerSize) => setFrame({ innerSize })}
-                                onReset={() => setFrame({ innerSize: DEFAULT_FRAME.innerSize })}
+                                onInteractionEnd={flushCellSlider}
+                                onChange={(innerSize) =>
+                                  updateActiveFrame({ innerSize }, false, true)
+                                }
+                                onReset={() =>
+                                  updateActiveFrame({ innerSize: DEFAULT_FRAME.innerSize })
+                                }
                               />
 
                               <RangeSlider
@@ -598,11 +764,16 @@ export function FramesPanel() {
                                 label="Corner Radius"
                                 min={0}
                                 max={100}
-                                value={frame.polaroidRadius}
+                                value={activeFrame.polaroidRadius}
                                 defaultValue={DEFAULT_FRAME.polaroidRadius}
-                                onChange={(polaroidRadius) => setFrame({ polaroidRadius })}
+                                onInteractionEnd={flushCellSlider}
+                                onChange={(polaroidRadius) =>
+                                  updateActiveFrame({ polaroidRadius }, false, true)
+                                }
                                 onReset={() =>
-                                  setFrame({ polaroidRadius: DEFAULT_FRAME.polaroidRadius })
+                                  updateActiveFrame({
+                                    polaroidRadius: DEFAULT_FRAME.polaroidRadius,
+                                  })
                                 }
                               />
 
@@ -611,35 +782,38 @@ export function FramesPanel() {
                                 label="Caption Size"
                                 min={0}
                                 max={240}
-                                value={frame.captionSize}
+                                value={activeFrame.captionSize}
                                 defaultValue={DEFAULT_FRAME.captionSize}
-                                onChange={(captionSize) => setFrame({ captionSize })}
+                                onInteractionEnd={flushCellSlider}
+                                onChange={(captionSize) =>
+                                  updateActiveFrame({ captionSize }, false, true)
+                                }
                                 onReset={() =>
-                                  setFrame({ captionSize: DEFAULT_FRAME.captionSize })
+                                  updateActiveFrame({ captionSize: DEFAULT_FRAME.captionSize })
                                 }
                               />
 
                               <ColorPickerGrid
                                 label="Outer Color"
-                                value={frame.color}
+                                value={activeFrame.color}
                                 palette={POLAROID_PALETTE}
-                                onChange={(color) => setFrame({ color })}
+                                onChange={(color) => updateActiveFrame({ color })}
                               />
 
                               <ColorPickerGrid
                                 label="Inner Color"
-                                value={frame.innerColor}
+                                value={activeFrame.innerColor}
                                 palette={POLAROID_PALETTE}
-                                onChange={(innerColor) => setFrame({ innerColor })}
+                                onChange={(innerColor) => updateActiveFrame({ innerColor })}
                               />
                             </>
                           ) : (
                             <>
                               <ColorPickerGrid
                                 label="Frame Color"
-                                value={frame.color}
+                                value={activeFrame.color}
                                 palette={FRAME_COLORS}
-                                onChange={(color) => setFrame({ color })}
+                                onChange={(color) => updateActiveFrame({ color })}
                               />
 
                               <RangeSlider
@@ -647,26 +821,36 @@ export function FramesPanel() {
                                 label="Border Size"
                                 min={1}
                                 max={25}
-                                value={frame.thickness}
+                                value={activeFrame.thickness}
                                 defaultValue={DEFAULT_FRAME.thickness}
                                 unit="%"
-                                onChange={(thickness) => setFrame({ thickness })}
-                                onReset={() => setFrame({ thickness: DEFAULT_FRAME.thickness })}
+                                onInteractionEnd={flushCellSlider}
+                                onChange={(thickness) =>
+                                  updateActiveFrame({ thickness }, false, true)
+                                }
+                                onReset={() =>
+                                  updateActiveFrame({ thickness: DEFAULT_FRAME.thickness })
+                                }
                               />
 
-                              {(frame.style === 'rounded-mat' ||
-                                frame.style === 'shadow-rounded') && (
+                              {(activeFrame.style === 'rounded-mat' ||
+                                activeFrame.style === 'shadow-rounded') && (
                                 <RangeSlider
                                   id="frame-corner-radius"
                                   label="Inner Radius"
                                   min={0}
                                   max={36}
-                                  value={frame.cornerRadius}
+                                  value={activeFrame.cornerRadius}
                                   defaultValue={DEFAULT_FRAME.cornerRadius}
                                   unit="%"
-                                  onChange={(cornerRadius) => setFrame({ cornerRadius })}
+                                  onInteractionEnd={flushCellSlider}
+                                  onChange={(cornerRadius) =>
+                                    updateActiveFrame({ cornerRadius }, false, true)
+                                  }
                                   onReset={() =>
-                                    setFrame({ cornerRadius: DEFAULT_FRAME.cornerRadius })
+                                    updateActiveFrame({
+                                      cornerRadius: DEFAULT_FRAME.cornerRadius,
+                                    })
                                   }
                                 />
                               )}
@@ -679,8 +863,8 @@ export function FramesPanel() {
                             onApply={() => void handleApply()}
                             applyDisabled={applying}
                             applyLabel="Apply edits"
-                            applyText={applying ? 'Applying...' : 'Apply'}
-                            onCancel={resetFrame}
+                            applyText={applying ? 'Applying...' : isEditingCell ? 'Done' : 'Apply'}
+                            onCancel={resetActiveFrame}
                             cancelLabel="Reset frame"
                           />
                         </div>

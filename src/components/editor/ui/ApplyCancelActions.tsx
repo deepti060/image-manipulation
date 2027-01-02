@@ -6,6 +6,7 @@ type ApplyCancelActionsProps = {
   onCancel: () => void
   presentation?: 'header' | 'buttons' | 'icons'
   applyDisabled?: boolean
+  applyCompleted?: boolean
   cancelLabel?: string
   applyLabel?: string
   cancelText?: string
@@ -20,6 +21,7 @@ export function ApplyCancelActions({
   onCancel,
   presentation = 'header',
   applyDisabled = false,
+  applyCompleted = false,
   cancelLabel = 'Cancel',
   applyLabel = 'Apply',
   cancelText = 'Cancel',
@@ -35,7 +37,7 @@ export function ApplyCancelActions({
           disabled={applyDisabled}
           onClick={onApply}
           aria-label={applyLabel}
-          className="cursor-pointer rounded-lg bg-teal-600 px-3 py-1.5 text-xs font-semibold text-white shadow-xs transition hover:bg-teal-700 disabled:cursor-not-allowed disabled:opacity-60"
+          className={`cursor-pointer rounded-lg px-3 py-1.5 text-xs font-semibold shadow-xs transition disabled:cursor-not-allowed disabled:opacity-60 ${applyCompleted ? 'border border-emerald-300 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 dark:border-emerald-500/40 dark:bg-emerald-500/15 dark:text-emerald-300 dark:hover:bg-emerald-500/25' : 'bg-teal-600 text-white hover:bg-teal-700'}`}
         >
           {applyText}
         </button>
@@ -69,7 +71,7 @@ export function ApplyCancelActions({
           onClick={onApply}
           title={applyLabel}
           aria-label={applyLabel}
-          className="flex h-6 w-6 cursor-pointer items-center justify-center rounded-full bg-teal-600 text-white hover:bg-teal-700 disabled:opacity-60"
+          className={`flex h-6 w-6 cursor-pointer items-center justify-center rounded-full text-white hover:bg-teal-700 disabled:opacity-60 ${applyCompleted ? 'bg-emerald-600 ring-2 ring-emerald-200 dark:bg-emerald-500 dark:ring-emerald-500/30' : 'bg-teal-600'}`}
         >
           <Check className="h-3.5 w-3.5" />
         </button>
@@ -92,8 +94,9 @@ export function ApplyCancelActions({
         type="button"
         disabled={applyDisabled}
         onClick={onApply}
+          title={applyLabel}
         aria-label={applyLabel}
-        className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-full bg-teal-600 text-white transition hover:bg-teal-700 disabled:opacity-35"
+          className={`flex h-7 w-7 cursor-pointer items-center justify-center rounded-full text-white transition disabled:opacity-35 ${applyCompleted ? 'bg-emerald-600 ring-2 ring-emerald-200 dark:bg-emerald-500 dark:ring-emerald-500/30' : 'bg-teal-600 hover:bg-teal-700'}`}
       >
         <Check className="h-4 w-4" />
       </button>

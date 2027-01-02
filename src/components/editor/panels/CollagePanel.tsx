@@ -5,6 +5,7 @@ import {
   ChevronLeft,
   ChevronRight,
   FlipHorizontal2,
+  ImageOff,
   ImagePlus,
   Maximize,
   Minimize,
@@ -25,6 +26,10 @@ import { IMAGE_FILE_ACCEPT, isSupportedImageFile, readFileAsDataUrl } from '@/li
 import {
   COLLAGE_CELL_DRAG_MIME,
   createCollageCellPhoto,
+  deleteCollageCellElement,
+  deleteCollageCellImage,
+  getVisibleCollageCellIndices,
+  isCollageCellDeleted,
   renderCollageImage,
   resolveTemplateDefinition,
   setAllPhotosFitMode,
@@ -118,6 +123,7 @@ export function CollagePanel({ mobileSection = 'layouts', onSelectLayoutMobile }
 
   const multiFileInputRef = useRef<HTMLInputElement | null>(null)
   const singleFileInputRef = useRef<HTMLInputElement | null>(null)
+  const bgImageInputRef = useRef<HTMLInputElement | null>(null)
   const filterScrollRef = useRef<HTMLDivElement | null>(null)
   const renderSeqRef = useRef(0)
   const previewRafRef = useRef<number | null>(null)
@@ -127,6 +133,7 @@ export function CollagePanel({ mobileSection = 'layouts', onSelectLayoutMobile }
 
   const resolved = collage ? resolveTemplateDefinition(collage) : null
   const cellCount = resolved?.cells.length ?? 0
+  const visibleCellIndices = collage ? getVisibleCollageCellIndices(collage, cellCount) : []
 
   const startSnapshot = () => {
     dragSnapshotRef.current = {
@@ -245,7 +252,7 @@ export function CollagePanel({ mobileSection = 'layouts', onSelectLayoutMobile }
         borderColor: '#ffffff',
         photos,
       }
-      setSelectedCollageCell(image && tpl.cells.length > 1 ? 1 : 0)
+      setSelectedCollageCell(0)
       await commitCollageUpdate(nextCollage, true)
       resetAdjustments()
       resetFilter()
@@ -300,10 +307,15 @@ export function CollagePanel({ mobileSection = 'layouts', onSelectLayoutMobile }
       }
     })
 
+    const firstFilled = tpl.cells.findIndex((_, idx) => Boolean(nextPhotos[idx]))
     const nextSelected =
-      selectedCollageCell !== null && selectedCollageCell < tpl.cells.length
+      selectedCollageCell !== null &&
+      selectedCollageCell < tpl.cells.length &&
+      Boolean(nextPhotos[selectedCollageCell])
         ? selectedCollageCell
-        : 0
+        : firstFilled >= 0
+          ? firstFilled
+          : 0
     setSelectedCollageCell(nextSelected)
 
     await commitCollageUpdate(
@@ -311,6 +323,7 @@ export function CollagePanel({ mobileSection = 'layouts', onSelectLayoutMobile }
         ...collage,
         templateId: tpl.id,
         activeStaticTemplateId: undefined,
+        deletedCells: undefined,
         photos: nextPhotos,
       },
       true,
@@ -365,31 +378,33 @@ export function CollagePanel({ mobileSection = 'layouts', onSelectLayoutMobile }
     if (!files || files.length === 0) return
     setIsLoadingPhotos(true)
     try {
-      const newPhotos = await filesToCellPhotos(files)
+      const newPhotos = await filesToCellPhotos(Array.from(files))
       if (newPhotos.length === 0) return
 
-      const base = ensureActiveCollage()
+      const base = useEditorStore.getState().collage ?? ensureActiveCollage()
       const maxCells = resolveTemplateDefinition(base).cells.length || 4
+      const visibleIndices = getVisibleCollageCellIndices(base, maxCells)
+      if (visibleIndices.length === 0) return
       const nextPhotos: Record<number, CollageCellPhoto> = { ...base.photos }
 
-      const emptyIndices: number[] = []
-      for (let i = 0; i < maxCells; i++) {
-        if (!nextPhotos[i]) emptyIndices.push(i)
-      }
+      const emptyIndices = visibleIndices.filter((i) => !nextPhotos[i])
 
       let cursor = 0
-      let fallbackIdx = selectedCollageCell ?? 0
+      let fallbackPos = 0
+      let firstAssignedIdx: number | null = null
       for (const photo of newPhotos) {
+        let targetIdx: number
         if (cursor < emptyIndices.length) {
-          nextPhotos[emptyIndices[cursor++]] = photo
+          targetIdx = emptyIndices[cursor++]
         } else {
-          nextPhotos[fallbackIdx % maxCells] = photo
-          fallbackIdx++
+          targetIdx = visibleIndices[fallbackPos % visibleIndices.length]
+          fallbackPos++
         }
+        nextPhotos[targetIdx] = photo
+        if (firstAssignedIdx === null) firstAssignedIdx = targetIdx
       }
 
-      const firstEmpty = Array.from({ length: maxCells }, (_, i) => i).find((i) => !nextPhotos[i])
-      setSelectedCollageCell(firstEmpty ?? 0)
+      setSelectedCollageCell(firstAssignedIdx ?? visibleIndices[0])
       await commitCollageUpdate({ ...base, photos: nextPhotos }, true)
     } finally {
       setIsLoadingPhotos(false)
@@ -402,9 +417,9 @@ export function CollagePanel({ mobileSection = 'layouts', onSelectLayoutMobile }
     if (!files || files.length === 0) return
     setIsLoadingPhotos(true)
     try {
-      const newPhotos = await filesToCellPhotos(files)
+      const newPhotos = await filesToCellPhotos(Array.from(files))
       if (newPhotos.length === 0) return
-      const base = ensureActiveCollage()
+      const base = useEditorStore.getState().collage ?? ensureActiveCollage()
       const maxCells = resolveTemplateDefinition(base).cells.length || 4
       const nextPhotos: Record<number, CollageCellPhoto> = { ...base.photos }
       const targetIdx = Math.min(maxCells - 1, Math.max(0, targetSingleCell))
@@ -440,12 +455,14 @@ export function CollagePanel({ mobileSection = 'layouts', onSelectLayoutMobile }
         }),
       )
       const nextPhotos: Record<number, CollageCellPhoto> = { ...base.photos }
-      for (let i = 0; i < maxCells; i++) {
-        if (!nextPhotos[i]) {
-          nextPhotos[i] = { ...loadedSamples[i % loadedSamples.length] }
+      const visibleIndices = getVisibleCollageCellIndices(base, maxCells)
+      for (let i = 0; i < visibleIndices.length; i++) {
+        const cellIdx = visibleIndices[i]
+        if (!nextPhotos[cellIdx]) {
+          nextPhotos[cellIdx] = { ...loadedSamples[i % loadedSamples.length] }
         }
       }
-      setSelectedCollageCell(0)
+      setSelectedCollageCell(visibleIndices[0] ?? 0)
       await commitCollageUpdate({ ...base, photos: nextPhotos }, true)
     } finally {
       setIsLoadingPhotos(false)
@@ -556,9 +573,34 @@ export function CollagePanel({ mobileSection = 'layouts', onSelectLayoutMobile }
 
   const removeSelectedCellPhoto = () => {
     if (!collage || selectedCollageCell === null || !collage.photos[selectedCollageCell]) return
-    const nextPhotos = { ...collage.photos }
-    delete nextPhotos[selectedCollageCell]
-    void commitCollageUpdate({ ...collage, photos: nextPhotos }, true)
+    void commitCollageUpdate(deleteCollageCellImage(collage, selectedCollageCell), true)
+  }
+
+  const deleteSelectedCellElement = () => {
+    if (!collage || selectedCollageCell === null) return
+    const nextCollage = deleteCollageCellElement(collage, selectedCollageCell)
+    setSelectedCollageCell(null)
+    void commitCollageUpdate(nextCollage, true)
+  }
+
+  const handleBgImageUpload = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0]
+    e.target.value = ''
+    if (!collage || !file || !isSupportedImageFile(file)) return
+    try {
+      const src = await readFileAsDataUrl(file)
+      if (!src) return
+      void commitCollageUpdate(
+        {
+          ...collage,
+          backgroundImageSrc: src,
+          backgroundImageFit: 'contain',
+        },
+        true,
+      )
+    } catch {
+      // Ignore unreadable image
+    }
   }
 
   const scrollFilterRow = (dir: -1 | 1) => {
@@ -592,6 +634,13 @@ export function CollagePanel({ mobileSection = 'layouts', onSelectLayoutMobile }
         type="file"
         accept={IMAGE_FILE_ACCEPT}
         onChange={handleSingleCellFile}
+        className="hidden"
+      />
+      <input
+        ref={bgImageInputRef}
+        type="file"
+        accept={IMAGE_FILE_ACCEPT}
+        onChange={(e) => void handleBgImageUpload(e)}
         className="hidden"
       />
 
@@ -710,35 +759,76 @@ export function CollagePanel({ mobileSection = 'layouts', onSelectLayoutMobile }
               })}
             </div>
 
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
-                Background
-              </span>
-              <div className="flex items-center gap-1">
-                {BORDER_SWATCHES.map((hex) => (
+            <div className="flex flex-col gap-1.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                  Background
+                </span>
+                {collage.backgroundImageSrc && (
                   <button
-                    key={hex}
                     type="button"
-                    title={hex}
-                    aria-label={`Background color ${hex}`}
-                    onClick={() => void commitCollageUpdate({ ...collage, borderColor: hex }, true)}
-                    className={`h-5 w-5 cursor-pointer rounded-full border border-slate-300 transition hover:scale-110 dark:border-slate-600 ${
-                      collage.borderColor.toLowerCase() === hex.toLowerCase()
-                        ? 'ring-2 ring-teal-500 ring-offset-1'
-                        : ''
-                    }`}
-                    style={{ backgroundColor: hex }}
-                  />
-                ))}
+                    onClick={() =>
+                      void commitCollageUpdate({ ...collage, backgroundImageSrc: undefined }, true)
+                    }
+                    className="cursor-pointer text-[10px] font-semibold text-rose-600 hover:underline dark:text-rose-400"
+                  >
+                    Remove image
+                  </button>
+                )}
+              </div>
+              <div className="flex items-center justify-between gap-1">
+                <div className="flex items-center gap-1">
+                  {BORDER_SWATCHES.map((hex) => (
+                    <button
+                      key={hex}
+                      type="button"
+                      title={hex}
+                      aria-label={`Background color ${hex}`}
+                      onClick={() =>
+                        void commitCollageUpdate(
+                          { ...collage, borderColor: hex, backgroundImageSrc: undefined },
+                          true,
+                        )
+                      }
+                      className={`h-5 w-5 cursor-pointer rounded-full border border-slate-300 transition hover:scale-110 dark:border-slate-600 ${
+                        !collage.backgroundImageSrc &&
+                        collage.borderColor.toLowerCase() === hex.toLowerCase()
+                          ? 'ring-2 ring-teal-500 ring-offset-1'
+                          : ''
+                      }`}
+                      style={{ backgroundColor: hex }}
+                    />
+                  ))}
+                </div>
                 <input
                   type="color"
-                  value={collage.borderColor}
+                  value={/^#[0-9a-f]{6}$/i.test(collage.borderColor) ? collage.borderColor : '#ffffff'}
                   aria-label="Custom background color"
                   onChange={(e) =>
-                    void commitCollageUpdate({ ...collage, borderColor: e.target.value }, true)
+                    void commitCollageUpdate(
+                      { ...collage, borderColor: e.target.value, backgroundImageSrc: undefined },
+                      true,
+                    )
                   }
                   className="h-5 w-6 cursor-pointer rounded border border-slate-300 bg-transparent p-0 dark:border-slate-600"
                 />
+              </div>
+              <div className="flex items-center gap-1.5">
+                {collage.backgroundImageSrc && (
+                  <img
+                    src={collage.backgroundImageSrc}
+                    alt="Current background"
+                    className="h-6 w-6 shrink-0 rounded border border-slate-300 object-cover dark:border-slate-600"
+                  />
+                )}
+                <button
+                  type="button"
+                  onClick={() => bgImageInputRef.current?.click()}
+                  className="flex h-6 flex-1 cursor-pointer items-center justify-center gap-1 rounded border border-teal-200 bg-teal-50 px-2 text-[10px] font-semibold text-teal-700 transition hover:bg-teal-100 dark:border-teal-700/60 dark:bg-teal-500/15 dark:text-teal-300"
+                >
+                  <ImagePlus className="h-3 w-3" />
+                  <span>{collage.backgroundImageSrc ? 'Replace BG Image' : 'Replace with Image'}</span>
+                </button>
               </div>
             </div>
           </div>
@@ -776,7 +866,7 @@ export function CollagePanel({ mobileSection = 'layouts', onSelectLayoutMobile }
           <section className="flex flex-col gap-2.5 rounded-xl border border-slate-200/90 bg-slate-50/70 p-2.5 dark:border-slate-800 dark:bg-slate-900/50">
             <div className="flex flex-wrap items-center justify-between gap-1">
               <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-                Cells ({Object.keys(collage.photos).length}/{cellCount})
+                Cells ({visibleCellIndices.filter((i) => collage.photos[i]).length}/{visibleCellIndices.length})
               </span>
               {swapSourceCell !== null ? (
                 <button
@@ -817,7 +907,7 @@ export function CollagePanel({ mobileSection = 'layouts', onSelectLayoutMobile }
             )}
 
             <div className="grid grid-cols-5 gap-1.5 md:grid-cols-4">
-              {resolved.cells.map((_, idx) => {
+              {visibleCellIndices.map((idx) => {
                 const photo = collage.photos[idx]
                 const isSelected = selectedCollageCell === idx
                 const isSwapOrigin = swapSourceCell === idx
@@ -875,7 +965,7 @@ export function CollagePanel({ mobileSection = 'layouts', onSelectLayoutMobile }
               })}
             </div>
 
-            {selectedCollageCell !== null && (
+            {selectedCollageCell !== null && !isCollageCellDeleted(collage, selectedCollageCell) && (
               <div className="flex flex-col gap-2 border-t border-slate-200/80 pt-2 dark:border-slate-800">
                 <div className="flex flex-wrap items-center justify-between gap-1.5">
                   <span className="text-[11px] font-semibold text-slate-700 dark:text-slate-200">
@@ -975,7 +1065,7 @@ export function CollagePanel({ mobileSection = 'layouts', onSelectLayoutMobile }
                         >
                           <RotateCcw className="h-3 w-3" />
                         </button>
-                        {cellCount > 1 && (
+                        {visibleCellIndices.length > 1 && (
                           <button
                             type="button"
                             onClick={() =>
@@ -997,14 +1087,23 @@ export function CollagePanel({ mobileSection = 'layouts', onSelectLayoutMobile }
                         <button
                           type="button"
                           onClick={removeSelectedCellPhoto}
-                          title="Remove photo"
-                          aria-label="Remove cell photo"
-                          className="flex h-6 w-6 cursor-pointer items-center justify-center rounded border border-red-200 bg-red-50 text-red-600 hover:bg-red-100 dark:border-red-900/50 dark:bg-red-950/40 dark:text-red-400"
+                          title="Delete image (keep frame)"
+                          aria-label="Delete cell image"
+                          className="flex h-6 w-6 cursor-pointer items-center justify-center rounded border border-slate-200 bg-white text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300"
                         >
-                          <Trash2 className="h-3 w-3" />
+                          <ImageOff className="h-3 w-3" />
                         </button>
                       </>
                     )}
+                    <button
+                      type="button"
+                      onClick={deleteSelectedCellElement}
+                      title="Delete element"
+                      aria-label="Delete cell element"
+                      className="flex h-6 w-6 cursor-pointer items-center justify-center rounded border border-red-200 bg-red-50 text-red-600 hover:bg-red-100 dark:border-red-900/50 dark:bg-red-950/40 dark:text-red-400"
+                    >
+                      <Trash2 className="h-3 w-3" />
+                    </button>
                   </div>
                 </div>
 

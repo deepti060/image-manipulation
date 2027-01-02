@@ -21,7 +21,6 @@ import {
   Sparkles,
   Sun,
   Triangle,
-  X,
 } from 'lucide-react'
 import { useRef, useState, type ReactNode } from 'react'
 import {
@@ -105,6 +104,16 @@ const MOSAIC_PATTERNS: Array<{ id: MosaicPattern; label: string }> = [
   { id: 'triangle', label: 'Triangle' },
   { id: 'hexagon', label: 'Hexagon' },
 ]
+
+function BlurSectionIcon({ className = 'h-3.5 w-3.5' }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 24 24" className={className} fill="none" stroke="currentColor" strokeWidth="1.8">
+      <circle cx="12" cy="12" r="2.2" fill="currentColor" stroke="none" />
+      <circle cx="12" cy="12" r="5.5" opacity="0.75" />
+      <circle cx="12" cy="12" r="8.8" strokeDasharray="2.5 2.5" opacity="0.6" />
+    </svg>
+  )
+}
 
 function MosaicPatternPreview({ pattern }: { pattern: MosaicPattern }) {
   if (pattern === 'square') {
@@ -499,6 +508,14 @@ export function AdjustmentsPanel({
   const triggerMosaicCancel = useEditorStore((s) => s.triggerMosaicCancel)
 
   const isCutoutMode = useEditorStore((s) => s.isCutoutMode)
+  const isBlurMode = useEditorStore((s) => s.isBlurMode)
+  const blurMode = useEditorStore((s) => s.blurMode)
+  const blurIntensity = useEditorStore((s) => s.blurIntensity)
+  const setIsBlurMode = useEditorStore((s) => s.setIsBlurMode)
+  const setBlurMode = useEditorStore((s) => s.setBlurMode)
+  const setBlurIntensity = useEditorStore((s) => s.setBlurIntensity)
+  const triggerBlurApply = useEditorStore((s) => s.triggerBlurApply)
+  const triggerBlurCancel = useEditorStore((s) => s.triggerBlurCancel)
   const cutoutArea = useEditorStore((s) => s.cutoutArea)
   const cutoutBrushMode = useEditorStore((s) => s.cutoutBrushMode)
   const cutoutBrushSize = useEditorStore((s) => s.cutoutBrushSize)
@@ -519,7 +536,7 @@ export function AdjustmentsPanel({
   const [applying, setApplying] = useState(false)
   const [applyError, setApplyError] = useState<string | null>(null)
   const [mobileAdjKey, setMobileAdjKey] = useState<
-    Exclude<keyof ImageAdjustments, 'invert' | 'straighten'> | 'mosaic' | 'cutout'
+    Exclude<keyof ImageAdjustments, 'invert' | 'straighten'> | 'focus-blur' | 'mosaic' | 'cutout'
   >('brightness')
   const [openSections, setOpenSections] = useState({
     light: true,
@@ -612,7 +629,7 @@ export function AdjustmentsPanel({
     })),
   ]
   const activeMobileField =
-    mobileAdjKey !== 'mosaic' && mobileAdjKey !== 'cutout'
+    mobileAdjKey !== 'mosaic' && mobileAdjKey !== 'cutout' && mobileAdjKey !== 'focus-blur'
       ? (allMobileAdjFields.find((f) => f.key === mobileAdjKey) ?? LIGHT_CONTROLS[0])
       : null
 
@@ -660,6 +677,9 @@ export function AdjustmentsPanel({
                 triggerCutoutCancel()
                 setIsCutoutMode(false)
                 setMobileAdjKey('brightness')
+              } else if (mobileAdjKey === 'focus-blur') {
+                triggerBlurCancel()
+                setMobileAdjKey('brightness')
               } else if (
                 activeMobileField &&
                 activeAdjustments[activeMobileField.key] !== activeMobileField.defaultValue
@@ -674,7 +694,9 @@ export function AdjustmentsPanel({
               }
             }}
             cancelLabel={
-              mobileAdjKey === 'mosaic' || mobileAdjKey === 'cutout'
+              mobileAdjKey === 'mosaic' ||
+              mobileAdjKey === 'cutout' ||
+              mobileAdjKey === 'focus-blur'
                 ? 'Cancel tool'
                 : activeMobileField &&
                     activeAdjustments[activeMobileField.key] !== activeMobileField.defaultValue
@@ -684,6 +706,7 @@ export function AdjustmentsPanel({
             onApply={() => {
               if (mobileAdjKey === 'mosaic') triggerMosaicApply()
               else if (mobileAdjKey === 'cutout') triggerCutoutApply()
+              else if (mobileAdjKey === 'focus-blur') triggerBlurApply()
               else void handleApply()
             }}
             applyDisabled={
@@ -691,7 +714,9 @@ export function AdjustmentsPanel({
                 ? !mosaicHasStrokes
                 : mobileAdjKey === 'cutout'
                   ? !cutoutHasStrokes
-                  : totalAdjCount === 0 || applying
+                  : mobileAdjKey === 'focus-blur'
+                    ? blurIntensity <= 0 || applying
+                    : totalAdjCount === 0 || applying
             }
             applyLabel="Apply adjustment"
           >
@@ -700,12 +725,52 @@ export function AdjustmentsPanel({
               ? 'Mosaic'
               : mobileAdjKey === 'cutout'
                 ? 'Image Cutout'
-                : activeMobileField?.label}
+                : mobileAdjKey === 'focus-blur'
+                  ? 'Focus Blur'
+                  : activeMobileField?.label}
           </span>
         </ApplyCancelActions>
 
-        {/* Active Control (Single slider, Mosaic, or Cutout) */}
-        {mobileAdjKey === 'mosaic' ? (
+        {/* Active Control (Single slider, Focus Blur, Mosaic, or Cutout) */}
+        {mobileAdjKey === 'focus-blur' ? (
+          <div className="flex flex-col gap-2">
+            <div className="grid grid-cols-2 gap-1.5">
+              <button
+                type="button"
+                onClick={() => setBlurMode('circular')}
+                className={`cursor-pointer rounded-lg py-1.5 text-[11px] font-semibold ${
+                  blurMode === 'circular'
+                    ? 'bg-teal-600 text-white'
+                    : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300'
+                }`}
+              >
+                Circular
+              </button>
+              <button
+                type="button"
+                onClick={() => setBlurMode('linear')}
+                className={`cursor-pointer rounded-lg py-1.5 text-[11px] font-semibold ${
+                  blurMode === 'linear'
+                    ? 'bg-teal-600 text-white'
+                    : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300'
+                }`}
+              >
+                Linear
+              </button>
+            </div>
+            <RangeSlider
+              id="mob-blur-intensity"
+              label="Blur Intensity"
+              min={0}
+              max={100}
+              value={blurIntensity}
+              defaultValue={50}
+              unit="%"
+              onChange={setBlurIntensity}
+              onReset={() => setBlurIntensity(50)}
+            />
+          </div>
+        ) : mobileAdjKey === 'mosaic' ? (
           <div className="flex flex-col gap-2">
             <div className="grid grid-cols-3 gap-1.5">
               {MOSAIC_PATTERNS.map((item) => (
@@ -820,6 +885,7 @@ export function AdjustmentsPanel({
                 onClick={() => {
                   if (isMosaicMode) setIsMosaicMode(false)
                   if (isCutoutMode) setIsCutoutMode(false)
+                  if (isBlurMode) setIsBlurMode(false)
                   setMobileAdjKey(field.key)
                 }}
                 className={`relative flex min-w-[58px] shrink-0 cursor-pointer flex-col items-center gap-1 rounded-xl px-1.5 py-2 text-[10px] font-semibold transition ${
@@ -836,6 +902,21 @@ export function AdjustmentsPanel({
               </button>
             )
           })}
+          <button
+            type="button"
+            onClick={() => {
+              setMobileAdjKey('focus-blur')
+              setIsBlurMode(true)
+            }}
+            className={`flex min-w-[58px] shrink-0 cursor-pointer flex-col items-center gap-1 rounded-xl px-1.5 py-2 text-[10px] font-semibold transition ${
+              mobileAdjKey === 'focus-blur'
+                ? 'bg-teal-50 text-teal-600 dark:bg-teal-500/15 dark:text-teal-300'
+                : 'text-slate-500 hover:bg-slate-50 dark:text-slate-400'
+            }`}
+          >
+            <BlurSectionIcon className="h-4 w-4" />
+            <span>Blur</span>
+          </button>
           <button
             type="button"
             onClick={() => {
@@ -1050,6 +1131,82 @@ export function AdjustmentsPanel({
         {renderInlineActions(filmGrainCount, () =>
           resetFields(FILM_GRAIN_CONTROLS, (p) => updateActiveAdjustments(p, true, false)),
         )}
+      </SectionCard>
+
+      {/* Blur (Circular / Linear Focus Blur) */}
+      <SectionCard
+        title="Blur"
+        icon={<BlurSectionIcon className="h-3.5 w-3.5" />}
+        open={isBlurMode}
+        onToggle={() => setIsBlurMode(!isBlurMode)}
+      >
+        <p className="text-[11px] leading-snug text-slate-500 dark:text-slate-400">
+          {blurMode === 'circular'
+            ? 'Position the circle over the area you want sharp; everything outside blurs.'
+            : 'Position the band over the area you want sharp; top and bottom blur.'}
+        </p>
+
+        <div className="grid grid-cols-2 gap-1.5">
+          <button
+            type="button"
+            onClick={() => setBlurMode('circular')}
+            className={`flex cursor-pointer flex-col items-center justify-center gap-1.5 rounded-lg border py-2.5 text-xs font-semibold transition ${
+              blurMode === 'circular'
+                ? 'border-teal-600 bg-teal-600 text-white shadow-xs'
+                : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800/80 dark:text-slate-300 dark:hover:bg-slate-700'
+            }`}
+          >
+            <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="1.75" strokeDasharray="2.5 2.5">
+              <circle cx="12" cy="12" r="7.5" />
+            </svg>
+            <span>Circular</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setBlurMode('linear')}
+            className={`flex cursor-pointer flex-col items-center justify-center gap-1.5 rounded-lg border py-2.5 text-xs font-semibold transition ${
+              blurMode === 'linear'
+                ? 'border-teal-600 bg-teal-600 text-white shadow-xs'
+                : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800/80 dark:text-slate-300 dark:hover:bg-slate-700'
+            }`}
+          >
+            <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round">
+              <line x1="4" y1="8.5" x2="20" y2="8.5" strokeDasharray="2.5 2.5" />
+              <line x1="4" y1="15.5" x2="20" y2="15.5" strokeDasharray="2.5 2.5" />
+            </svg>
+            <span>Linear</span>
+          </button>
+        </div>
+
+        <RangeSlider
+          id="focus-blur-intensity"
+          label="Blur Intensity"
+          min={0}
+          max={100}
+          value={blurIntensity}
+          defaultValue={50}
+          unit="%"
+          onChange={setBlurIntensity}
+          onReset={() => setBlurIntensity(50)}
+        />
+
+        <div className="grid grid-cols-2 gap-2 pt-0.5">
+          <button
+            type="button"
+            disabled={blurIntensity <= 0}
+            onClick={triggerBlurApply}
+            className="cursor-pointer rounded-lg bg-teal-600 px-3 py-2 text-xs font-semibold text-white shadow-xs transition hover:bg-teal-700 disabled:cursor-not-allowed disabled:opacity-40"
+          >
+            Apply
+          </button>
+          <button
+            type="button"
+            onClick={triggerBlurCancel}
+            className="cursor-pointer rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+          >
+            Cancel
+          </button>
+        </div>
       </SectionCard>
 
       {/* Mosaic */}

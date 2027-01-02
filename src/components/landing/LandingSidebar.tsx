@@ -11,6 +11,7 @@ import {
   FlaskConical,
   Frame,
   Home,
+  Image as ImageIcon,
   ImagePlus,
   Layers,
   LayoutGrid,
@@ -86,6 +87,8 @@ function getEditorTabIcon(tab: EditorTab) {
       return LayoutGrid
     case 'templates':
       return LayoutTemplate
+    case 'background':
+      return ImageIcon
   }
 }
 

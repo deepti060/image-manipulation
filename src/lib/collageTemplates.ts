@@ -1,5 +1,5 @@
 import { roundedRectSvgPath, type CollageCellSpec } from '@/lib/collageLayouts'
-import { DEFAULT_TEXT_SHADOW, type TextObject } from '@/types/editor'
+import { DEFAULT_TEXT_SHADOW, type OverlayImageObject, type TextObject } from '@/types/editor'
 
 export type StaticTemplateCategory = 'all' | 'editorial' | 'travel' | 'love' | 'retro'
 
@@ -28,6 +28,30 @@ export type StaticTemplateDecoration =
     }
   | {
       kind: 'line'
+      x1: number
+      y1: number
+      x2: number
+      y2: number
+      stroke: string
+      strokeWidth: number
+      opacity?: number
+    }
+
+export type StaticTemplateElement =
+  | {
+      kind: 'tape'
+      label: string
+      x: number
+      y: number
+      width: number
+      height: number
+      fill: string
+      rotation?: number
+      opacity?: number
+    }
+  | {
+      kind: 'line'
+      label: string
       x1: number
       y1: number
       x2: number
@@ -68,6 +92,8 @@ export type StaticCollageTemplate = {
   defaultPhotoSrcs: string[]
   decorationsBefore?: StaticTemplateDecoration[]
   decorationsAfter?: StaticTemplateDecoration[]
+  /** Interactive Fabric elements (tape stickers, accent lines, etc.) that users can select, move, rotate, replace, or delete */
+  elements?: StaticTemplateElement[]
   texts: Array<
     Omit<TextObject, 'id' | 'shadow' | 'opacity'> & {
       opacity?: number
@@ -226,54 +252,57 @@ export const STATIC_COLLAGE_TEMPLATES: StaticCollageTemplate[] = [
     spacing: 12,
     margins: 0,
     cornerRadius: 0,
-    decorationsBefore: [
+    elements: [
       {
         kind: 'line',
+        label: 'Accent Line H',
         x1: 3.5,
         y1: 90,
         x2: 60,
         y2: 90,
         stroke: '#94a3b8',
-        strokeWidth: 0.25,
+        strokeWidth: 0.28,
       },
       {
         kind: 'line',
+        label: 'Accent Line V',
         x1: 56,
         y1: 86,
         x2: 56,
         y2: 93,
         stroke: '#94a3b8',
-        strokeWidth: 0.25,
+        strokeWidth: 0.28,
       },
-    ],
-    decorationsAfter: [
       {
-        kind: 'rect',
+        kind: 'tape',
+        label: 'Tape Sticker 1',
         x: 8.5,
         y: 16.2,
         width: 11.5,
-        height: 3.2,
-        fill: '#cbd5e1',
+        height: 3.4,
+        fill: '#9ca3af',
         rotation: -35,
         opacity: 0.78,
       },
       {
-        kind: 'rect',
+        kind: 'tape',
+        label: 'Tape Sticker 2',
         x: 84.5,
         y: 23.0,
         width: 11.5,
-        height: 3.2,
-        fill: '#cbd5e1',
+        height: 3.4,
+        fill: '#9ca3af',
         rotation: 42,
         opacity: 0.78,
       },
       {
-        kind: 'rect',
+        kind: 'tape',
+        label: 'Tape Sticker 3',
         x: 47.0,
         y: 44.5,
         width: 10.5,
-        height: 3.0,
-        fill: '#cbd5e1',
+        height: 3.2,
+        fill: '#9ca3af',
         rotation: -28,
         opacity: 0.72,
       },
@@ -442,25 +471,27 @@ export const STATIC_COLLAGE_TEMPLATES: StaticCollageTemplate[] = [
         shadow: true,
       },
     ],
-    decorationsAfter: [
+    elements: [
       {
-        kind: 'rect',
+        kind: 'tape',
+        label: 'Tape Sticker 1',
         x: 44,
         y: 23.0,
         width: 11,
-        height: 3.0,
-        fill: '#f1f5f9',
-        opacity: 0.78,
+        height: 3.2,
+        fill: '#e2e8f0',
+        opacity: 0.85,
       },
       {
-        kind: 'rect',
+        kind: 'tape',
+        label: 'Tape Sticker 2',
         x: 34,
         y: 42.5,
         width: 10,
-        height: 2.8,
-        fill: '#f1f5f9',
+        height: 3.0,
+        fill: '#e2e8f0',
         rotation: -28,
-        opacity: 0.78,
+        opacity: 0.85,
       },
     ],
     cells: [
@@ -634,15 +665,16 @@ export const STATIC_COLLAGE_TEMPLATES: StaticCollageTemplate[] = [
       padBottom: 2.2,
       shadow: true,
     },
-    decorationsAfter: [
+    elements: [
       {
-        kind: 'rect',
+        kind: 'tape',
+        label: 'Tape Sticker',
         x: 48.8,
         y: 12.8,
-        width: 3.6,
+        width: 3.8,
         height: 9.0,
         fill: '#cbd5e1',
-        opacity: 0.72,
+        opacity: 0.78,
       },
     ],
     cells: [
@@ -790,4 +822,89 @@ export function materializeTemplateTexts(tpl: StaticCollageTemplate): TextObject
     opacity: t.opacity ?? 100,
     shadow: t.shadow ? { ...t.shadow } : { ...DEFAULT_TEXT_SHADOW },
   }))
+}
+
+function createTapeSvgDataUrl(fill: string): string {
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="120" height="36" viewBox="0 0 120 36" preserveAspectRatio="none"><path d="M2 1 L118 0 L116 7 L119 14 L117 21 L120 29 L117 35 L2 36 L4 28 L1 20 L3 12 L0 5 Z" fill="${fill}"/></svg>`
+  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`
+}
+
+function createLineSvgDataUrl(stroke: string, strokeWidthPx: number, lengthPx: number): string {
+  const h = Math.max(8, Math.ceil(strokeWidthPx * 4))
+  const w = Math.max(12, Math.round(lengthPx))
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none"><line x1="0" y1="${h / 2}" x2="${w}" y2="${h / 2}" stroke="${stroke}" stroke-width="${strokeWidthPx}" stroke-linecap="round"/></svg>`
+  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`
+}
+
+function rotatedTopLeftFromCenter(
+  cx: number,
+  cy: number,
+  width: number,
+  height: number,
+  angleDeg: number,
+): { x: number; y: number } {
+  const rad = (angleDeg * Math.PI) / 180
+  const cos = Math.cos(rad)
+  const sin = Math.sin(rad)
+  return {
+    x: cx + (-width / 2) * cos - (-height / 2) * sin,
+    y: cy + (-width / 2) * sin + (-height / 2) * cos,
+  }
+}
+
+export function materializeTemplateElements(tpl: StaticCollageTemplate): OverlayImageObject[] {
+  if (!tpl.elements || tpl.elements.length === 0) return []
+  const base = Date.now()
+  const minSide = Math.min(tpl.width, tpl.height)
+
+  return tpl.elements.map((el, idx) => {
+    if (el.kind === 'tape') {
+      const w = (el.width / 100) * tpl.width
+      const h = (el.height / 100) * tpl.height
+      const cx = ((el.x + el.width / 2) / 100) * tpl.width
+      const cy = ((el.y + el.height / 2) / 100) * tpl.height
+      const rotation = el.rotation ?? 0
+      const pos = rotatedTopLeftFromCenter(cx, cy, w, h, rotation)
+      return {
+        id: `tpl-el-${base}-${idx}`,
+        src: createTapeSvgDataUrl(el.fill),
+        label: el.label,
+        x: Math.round(pos.x * 10) / 10,
+        y: Math.round(pos.y * 10) / 10,
+        width: Math.round(w * 10) / 10,
+        height: Math.round(h * 10) / 10,
+        rotation,
+        opacity: Math.round((el.opacity ?? 1) * 100),
+        flipX: false,
+        flipY: false,
+      }
+    }
+
+    const x1 = (el.x1 / 100) * tpl.width
+    const y1 = (el.y1 / 100) * tpl.height
+    const x2 = (el.x2 / 100) * tpl.width
+    const y2 = (el.y2 / 100) * tpl.height
+    const dx = x2 - x1
+    const dy = y2 - y1
+    const length = Math.max(12, Math.hypot(dx, dy))
+    const strokePx = Math.max(1.5, (el.strokeWidth / 100) * minSide)
+    const boxH = Math.max(10, strokePx * 4)
+    const angle = (Math.atan2(dy, dx) * 180) / Math.PI
+    const cx = (x1 + x2) / 2
+    const cy = (y1 + y2) / 2
+    const pos = rotatedTopLeftFromCenter(cx, cy, length, boxH, angle)
+    return {
+      id: `tpl-el-${base}-${idx}`,
+      src: createLineSvgDataUrl(el.stroke, strokePx, length),
+      label: el.label,
+      x: Math.round(pos.x * 10) / 10,
+      y: Math.round(pos.y * 10) / 10,
+      width: Math.round(length * 10) / 10,
+      height: Math.round(boxH * 10) / 10,
+      rotation: Math.round(angle * 10) / 10,
+      opacity: Math.round((el.opacity ?? 1) * 100),
+      flipX: false,
+      flipY: false,
+    }
+  })
 }
