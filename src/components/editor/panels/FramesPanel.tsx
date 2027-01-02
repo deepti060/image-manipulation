@@ -23,6 +23,7 @@ import {
 } from '@/types/editor'
 import { ColorPickerGrid } from '../ui/ColorPickerGrid'
 import { RangeSlider } from '../ui/RangeSlider'
+import { ApplyCancelActions } from '../ui/ApplyCancelActions'
 
 const FRAME_COLORS = [
   '#ffffff',
@@ -407,7 +408,17 @@ export function FramesPanel() {
   return (
     <div className="flex flex-col gap-4">
       {applyError && <p role="alert" className="text-xs text-rose-600 dark:text-rose-300">{applyError}</p>}
-      <div className="flex items-center justify-between">
+      <ApplyCancelActions
+        className="md:hidden"
+        onCancel={resetActiveFrame}
+        cancelLabel="Reset frame"
+        onApply={() => void handleApply()}
+        applyDisabled={applying}
+        applyLabel="Apply edits"
+      >
+        <span className="text-xs font-bold text-slate-800 dark:text-slate-100">Frames</span>
+      </ApplyCancelActions>
+      <div className="hidden items-center justify-between md:flex">
         <div className="flex items-center gap-2">
           <h2 className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
             Frames
@@ -846,23 +857,16 @@ export function FramesPanel() {
                             </>
                           )}
 
-                          <div className="grid grid-cols-2 gap-2">
-                            <button
-                              type="button"
-                              disabled={applying}
-                              onClick={handleApply}
-                              className="cursor-pointer rounded-lg bg-teal-600 px-3 py-1.5 text-xs font-semibold text-white shadow-xs transition hover:bg-teal-700 disabled:opacity-60"
-                            >
-                              {applying ? 'Applying...' : isEditingCell ? 'Done' : 'Apply'}
-                            </button>
-                            <button
-                              type="button"
-                              onClick={resetActiveFrame}
-                              className="cursor-pointer rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
-                            >
-                              Cancel
-                            </button>
-                          </div>
+                          <ApplyCancelActions
+                            presentation="buttons"
+                            className="hidden md:grid"
+                            onApply={() => void handleApply()}
+                            applyDisabled={applying}
+                            applyLabel="Apply edits"
+                            applyText={applying ? 'Applying...' : isEditingCell ? 'Done' : 'Apply'}
+                            onCancel={resetActiveFrame}
+                            cancelLabel="Reset frame"
+                          />
                         </div>
                       )}
                     </div>

@@ -45,6 +45,7 @@ export function RightEdgePanel() {
   const activePageId = useEditorStore((s) => s.activePageId)
   const rightPanelOpen = useEditorStore((s) => s.rightPanelOpen)
   const rightPanelTab = useEditorStore((s) => s.rightPanelTab)
+  const activeTab = useEditorStore((s) => s.activeTab)
 
   const setRightPanelOpen = useEditorStore((s) => s.setRightPanelOpen)
   const setRightPanelTab = useEditorStore((s) => s.setRightPanelTab)
@@ -545,7 +546,7 @@ export function RightEdgePanel() {
                 )}
 
                 {/* Single base image layer (when not a collage/template) */}
-                {!collage && image && (
+                {image && (activeTab === 'templates' || activeTab === 'collage') && (
                   <div className="flex items-center gap-2 rounded-lg border border-slate-200 bg-slate-50/70 px-2 py-1.5 dark:border-slate-800 dark:bg-slate-800/60">
                     <img
                       src={image.src}
