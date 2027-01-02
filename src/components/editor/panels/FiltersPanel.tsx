@@ -1,6 +1,6 @@
 'use client'
 
-import { Check, ChevronDown, ChevronUp, FlaskConical, RotateCcw, X } from 'lucide-react'
+import { ChevronDown, ChevronUp, FlaskConical, RotateCcw } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import {
   generateFilterThumbnails,
@@ -19,6 +19,7 @@ import {
   type FilterSettings,
 } from '@/types/editor'
 import { RangeSlider } from '../ui/RangeSlider'
+import { ApplyCancelActions } from '../ui/ApplyCancelActions'
 
 export function FiltersPanel({
   onCloseMobilePanel,
@@ -282,18 +283,16 @@ export function FiltersPanel({
 
       {/* MOBILE (< md): Compact Fotor-style Horizontal Filter Browser */}
       <div className="flex flex-col gap-2.5 md:hidden">
-        <div className="flex items-center justify-between px-0.5">
-          <button
-            type="button"
-            onClick={() => {
+        <ApplyCancelActions
+            onCancel={() => {
               if (activeFilter.preset !== 'none') handleResetActiveFilter()
               else onCloseMobilePanel?.()
             }}
-            aria-label={activeFilter.preset !== 'none' ? 'Reset filter' : 'Close filters panel'}
-            className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-full text-slate-500 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"
+            cancelLabel={activeFilter.preset !== 'none' ? 'Reset filter' : 'Close filters panel'}
+            onApply={() => void handleApply()}
+            applyDisabled={activeFilter.preset === 'none' || applying}
+            applyLabel="Apply filter"
           >
-            <X className="h-4 w-4" />
-          </button>
           <div className="flex items-center gap-1.5">
             <span className="text-xs font-bold text-slate-800 dark:text-slate-100">Filters</span>
             {selectedCellPhoto && selectedCollageCell !== null && (
@@ -302,16 +301,7 @@ export function FiltersPanel({
               </span>
             )}
           </div>
-          <button
-            type="button"
-            disabled={activeFilter.preset === 'none' || applying}
-            onClick={() => void handleApply()}
-            aria-label="Apply filter"
-            className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-full bg-teal-600 text-white transition hover:bg-teal-700 disabled:opacity-35"
-          >
-            <Check className="h-4 w-4" />
-          </button>
-        </div>
+        </ApplyCancelActions>
 
         {activeFilter.preset !== 'none' && (
           <RangeSlider
@@ -646,23 +636,16 @@ export function FiltersPanel({
                                 }
                               }}
                             />
-                            <div className="grid grid-cols-2 gap-2">
-                              <button
-                                type="button"
-                                disabled={applying}
-                                onClick={handleApply}
-                                className="h-8 cursor-pointer rounded-md bg-teal-600 px-3 text-xs font-semibold text-white shadow-xs transition hover:bg-teal-700 disabled:opacity-60"
-                              >
-                                {applying ? 'Applying...' : 'Apply'}
-                              </button>
-                              <button
-                                type="button"
-                                onClick={handleResetActiveFilter}
-                                className="h-8 cursor-pointer rounded-md border border-slate-200 bg-slate-50 px-3 text-xs font-semibold text-slate-700 transition hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
-                              >
-                                Cancel
-                              </button>
-                            </div>
+                            <ApplyCancelActions
+                              presentation="buttons"
+                              className="[&>button]:h-8 [&>button]:py-0"
+                              onApply={() => void handleApply()}
+                              applyDisabled={applying}
+                              applyLabel="Apply filter"
+                              applyText={applying ? 'Applying...' : 'Apply'}
+                              onCancel={handleResetActiveFilter}
+                              cancelLabel="Reset filter"
+                            />
                           </div>
                         )}
                       </div>

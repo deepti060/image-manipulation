@@ -32,6 +32,7 @@ import {
 } from '@/lib/imageProcessing/collage'
 import { loadHtmlImage } from '@/lib/imageProcessing/transforms'
 import { useEditorStore } from '@/store/editorStore'
+import { DEFAULT_ADJUSTMENTS, DEFAULT_FILTER, DEFAULT_FRAME } from '@/types/editor'
 import type { CollageCellPhoto, CollageState, EditorSnapshot } from '@/types/editor'
 import { RangeSlider } from '../ui/RangeSlider'
 import { ConfirmDiscardModal } from '../ui/ConfirmDiscardModal'
@@ -96,7 +97,13 @@ export function CollagePanel({ mobileSection = 'layouts', onSelectLayoutMobile }
   const frame = useEditorStore((s) => s.frame)
 
   const setCollage = useEditorStore((s) => s.setCollage)
+  const commitState = useEditorStore((s) => s.commitState)
+  const resetAdjustments = useEditorStore((s) => s.resetAdjustments)
+  const resetFilter = useEditorStore((s) => s.resetFilter)
+  const resetFrame = useEditorStore((s) => s.resetFrame)
   const setSelectedCollageCell = useEditorStore((s) => s.setSelectedCollageCell)
+  const setCollageZoomEditCell = useEditorStore((s) => s.setCollageZoomEditCell)
+  const setTemplatePhotoEditMode = useEditorStore((s) => s.setTemplatePhotoEditMode)
   const setCollageLivePreview = useEditorStore((s) => s.setCollageLivePreview)
   const collageLivePreview = useEditorStore((s) => s.collageLivePreview)
   const pushHistorySnapshot = useEditorStore((s) => s.pushHistorySnapshot)
@@ -209,7 +216,7 @@ export function CollagePanel({ mobileSection = 'layouts', onSelectLayoutMobile }
     endSnapshot()
   }
 
-  const applyTemplateSwitch = async (tpl: CollageTemplateItem) => {
+  const applyTemplateSwitch = async (tpl: CollageTemplateItem, discardCurrentTemplate = false) => {
     setSwapSourceCell(null)
     if (!collage) {
       const photos: Record<number, CollageCellPhoto> = {}
@@ -240,6 +247,36 @@ export function CollagePanel({ mobileSection = 'layouts', onSelectLayoutMobile }
       }
       setSelectedCollageCell(image && tpl.cells.length > 1 ? 1 : 0)
       await commitCollageUpdate(nextCollage, true)
+      resetAdjustments()
+      resetFilter()
+      resetFrame()
+      onSelectLayoutMobile?.()
+      return
+    }
+
+    if (discardCurrentTemplate && collage.activeStaticTemplateId) {
+      const blankCollage: CollageState = {
+        ...collage,
+        templateId: tpl.id,
+        activeStaticTemplateId: undefined,
+        photos: {},
+      }
+      const rendered = await renderCollageImage(blankCollage)
+      setSelectedCollageCell(0)
+      setCollageZoomEditCell(null)
+      setTemplatePhotoEditMode(false)
+      commitState({
+        image: rendered,
+        collage: blankCollage,
+        texts: [],
+        textGraphics: [],
+        shapes: [],
+        overlayImages: [],
+        ungroupedGroupIds: [],
+        adjustments: { ...DEFAULT_ADJUSTMENTS },
+        filter: { ...DEFAULT_FILTER },
+        frame: { ...DEFAULT_FRAME },
+      })
       onSelectLayoutMobile?.()
       return
     }
@@ -278,6 +315,9 @@ export function CollagePanel({ mobileSection = 'layouts', onSelectLayoutMobile }
       },
       true,
     )
+    resetAdjustments()
+    resetFilter()
+    resetFrame()
     onSelectLayoutMobile?.()
   }
 
@@ -1112,7 +1152,7 @@ export function CollagePanel({ mobileSection = 'layouts', onSelectLayoutMobile }
         onConfirm={() => {
           const target = pendingLayoutSwitch
           setPendingLayoutSwitch(null)
-          if (target) void applyTemplateSwitch(target)
+          if (target) void applyTemplateSwitch(target, true)
         }}
       />
     </div>

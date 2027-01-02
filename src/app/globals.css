@@ -89,8 +89,8 @@
 }
 
 .editor-scrollbar::-webkit-scrollbar {
-  width: 6px;
-  height: 5px;
+  width: 3px;
+  height: 3px;
 }
 
 .editor-scrollbar::-webkit-scrollbar-track {

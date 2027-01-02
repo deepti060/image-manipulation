@@ -35,6 +35,7 @@ export function ImageEditor() {
   const cropRegion = useEditorStore((s) => s.cropRegion)
   const cropTargetSize = useEditorStore((s) => s.cropTargetSize)
   const loadImage = useEditorStore((s) => s.loadImage)
+  const addOverlayImage = useEditorStore((s) => s.addOverlayImage)
   const setIsCropping = useEditorStore((s) => s.setIsCropping)
   const setActiveTab = useEditorStore((s) => s.setActiveTab)
   const commitState = useEditorStore((s) => s.commitState)
@@ -63,6 +64,7 @@ export function ImageEditor() {
   const [editorError, setEditorError] = useState<string | null>(null)
 
   const fileInputRef = useRef<HTMLInputElement | null>(null)
+  const addImageInputRef = useRef<HTMLInputElement | null>(null)
   const fabricRef = useRef<FabricCanvas | null>(null)
 
   const previewSrc = useDebouncePreview(image, adjustments, filter, frame)
@@ -169,6 +171,48 @@ export function ImageEditor() {
     e.target.value = ''
   }
 
+  const handleAddImageInput = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0]
+    e.target.value = ''
+    if (!file) return
+    if (!isSupportedImageFile(file)) {
+      setEditorError(`Choose a supported image file (${SUPPORTED_FORMATS_LABEL}).`)
+      return
+    }
+    try {
+      const src = await readFileAsDataUrl(file)
+      if (!src) return
+      const img = await loadHtmlImage(src)
+      if (!image) {
+        loadImage({ src, width: img.naturalWidth || 800, height: img.naturalHeight || 800 }, false)
+        setEditorError(null)
+        return
+      }
+      const baseImage = image
+      const maxW = baseImage.width * 0.42
+      const maxH = baseImage.height * 0.42
+      const scale = Math.min(maxW / Math.max(1, img.naturalWidth), maxH / Math.max(1, img.naturalHeight), 1)
+      const width = Math.max(48, Math.round(img.naturalWidth * scale))
+      const height = Math.max(48, Math.round(img.naturalHeight * scale))
+      addOverlayImage({
+        id: `ov-${Date.now()}`,
+        src,
+        label: file.name.replace(/\.[^.]+$/, '') || 'Added image',
+        x: Math.max(0, Math.round((baseImage.width - width) / 2)),
+        y: Math.max(0, Math.round((baseImage.height - height) / 2)),
+        width,
+        height,
+        rotation: 0,
+        opacity: 100,
+        flipX: false,
+        flipY: false,
+      })
+      setEditorError(null)
+    } catch {
+      setEditorError('This image could not be added. Try another image or format.')
+    }
+  }
+
   const handleSampleImage = useCallback(
     async (src: string) => {
       if (loadingSampleSrc) return
@@ -220,6 +264,13 @@ export function ImageEditor() {
         onChange={handleFileInput}
         className="hidden"
       />
+      <input
+        ref={addImageInputRef}
+        type="file"
+        accept={IMAGE_FILE_ACCEPT}
+        onChange={(e) => void handleAddImageInput(e)}
+        className="hidden"
+      />
 
       <EditorHeader
         exportFormat={exportFormat}
@@ -228,6 +279,7 @@ export function ImageEditor() {
         onToggleMobileMenu={() => setMobileMenuOpen((v) => !v)}
         onFormatChange={setExportFormat}
         onUploadClick={() => fileInputRef.current?.click()}
+        onAddImageClick={() => addImageInputRef.current?.click()}
         onDownload={handleDownload}
       />
 
