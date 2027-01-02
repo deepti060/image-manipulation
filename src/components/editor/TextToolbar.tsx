@@ -7,13 +7,9 @@ import {
   Bold,
   Check,
   ChevronDown,
-  Eye,
-  EyeOff,
   Group as GroupIcon,
-  ImagePlus,
   Italic,
   Layers,
-  Lock,
   Minus,
   Palette,
   PenLine,
@@ -24,13 +20,11 @@ import {
   Trash2,
   Underline,
   Ungroup,
-  Unlock,
   X,
 } from 'lucide-react'
-import { useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { ensureFontLoaded } from '@/lib/fontLoader'
 import { findStaticCollageTemplate } from '@/lib/collageTemplates'
-import { IMAGE_FILE_ACCEPT, isSupportedImageFile, readFileAsDataUrl } from '@/lib/imageFiles'
 import { renderCollageImage } from '@/lib/imageProcessing/collage'
 import { recolorSvgMarkup } from '@/lib/svgTextTemplateParser'
 import { FONT_FAMILIES } from '@/lib/textTemplates'
@@ -68,95 +62,7 @@ type PopoverKey =
   | 'edit'
   | 'layers'
   | 'bg'
-  | 'alignPage'
-  | 'lineHeight'
-  | 'letterSpacing'
-  | 'highlight'
-  | 'transparency'
   | null
-
-const HIGHLIGHT_SWATCHES = ['#fef08a', '#fbcfe8', '#bbf7d0', '#bae6fd', '#ddd6fe', '#fed7aa', '#0f172a', '#ffffff']
-
-function parseHighlightColor(raw?: string): { hex: string; opacity: number } {
-  if (!raw) return { hex: '#fef08a', opacity: 100 }
-  if (/^#[0-9a-f]{6}$/i.test(raw)) return { hex: raw, opacity: 100 }
-  const match = raw.match(/rgba?\((\d+),\s*(\d+),\s*(\d+)(?:,\s*([\d.]+))?\)/i)
-  if (!match) return { hex: '#fef08a', opacity: 100 }
-  const toHex = (n: number) => Math.max(0, Math.min(255, Math.round(n))).toString(16).padStart(2, '0')
-  const hex = `#${toHex(Number(match[1]))}${toHex(Number(match[2]))}${toHex(Number(match[3]))}`
-  const alpha = match[4] !== undefined ? Number(match[4]) : 1
-  return { hex, opacity: Math.round(Math.max(0, Math.min(1, alpha)) * 100) }
-}
-
-function buildHighlightColor(hex: string, opacityPct: number): string {
-  const clean = hex.replace('#', '')
-  if (!/^[0-9a-f]{6}$/i.test(clean)) return hex
-  const a = Math.max(0, Math.min(100, opacityPct)) / 100
-  if (a >= 0.995) return `#${clean}`
-  const r = parseInt(clean.slice(0, 2), 16)
-  const g = parseInt(clean.slice(2, 4), 16)
-  const b = parseInt(clean.slice(4, 6), 16)
-  return `rgba(${r}, ${g}, ${b}, ${Number(a.toFixed(2))})`
-}
-
-function toggleTextCase(text: string): string {
-  if (!text) return text
-  const isUpper = text === text.toUpperCase() && text !== text.toLowerCase()
-  const isLower = text === text.toLowerCase() && text !== text.toUpperCase()
-  if (isUpper) return text.toLowerCase()
-  if (isLower) return text.replace(/\b\w/g, (ch) => ch.toUpperCase())
-  return text.toUpperCase()
-}
-
-type AlignPageTarget = 'left' | 'center' | 'right' | 'top' | 'middle' | 'bottom'
-
-function estimateTextBlockHeight(t: TextObject): number {
-  const lines = Math.max(1, (t.text || ' ').split('\n').length)
-  return lines * t.fontSize * 1.25
-}
-
-function computeSelectionBounds(
-  selectedText: TextObject | null,
-  selectedGraphic: TextGraphicObject | null,
-  groupTexts: TextObject[],
-  groupGraphics: TextGraphicObject[],
-): { x: number; y: number; width: number; height: number } | null {
-  if (selectedText) {
-    return {
-      x: selectedText.x,
-      y: selectedText.y,
-      width: selectedText.width,
-      height: estimateTextBlockHeight(selectedText),
-    }
-  }
-  if (selectedGraphic) {
-    return {
-      x: selectedGraphic.x,
-      y: selectedGraphic.y,
-      width: selectedGraphic.width,
-      height: selectedGraphic.height,
-    }
-  }
-  if (groupTexts.length === 0 && groupGraphics.length === 0) return null
-  let minX = Infinity
-  let minY = Infinity
-  let maxX = -Infinity
-  let maxY = -Infinity
-  groupTexts.forEach((t) => {
-    minX = Math.min(minX, t.x)
-    minY = Math.min(minY, t.y)
-    maxX = Math.max(maxX, t.x + t.width)
-    maxY = Math.max(maxY, t.y + estimateTextBlockHeight(t))
-  })
-  groupGraphics.forEach((g) => {
-    minX = Math.min(minX, g.x)
-    minY = Math.min(minY, g.y)
-    maxX = Math.max(maxX, g.x + g.width)
-    maxY = Math.max(maxY, g.y + g.height)
-  })
-  if (!Number.isFinite(minX)) return null
-  return { x: minX, y: minY, width: Math.max(1, maxX - minX), height: Math.max(1, maxY - minY) }
-}
 
 const SIZE_PRESETS = [14, 24, 36, 48, 72, 96, 124]
 
@@ -228,25 +134,9 @@ export function TextToolbar() {
   const regroupTemplate = useEditorStore((s) => s.regroupTemplate)
   const deleteSelected = useEditorStore((s) => s.deleteSelected)
   const pushHistorySnapshot = useEditorStore((s) => s.pushHistorySnapshot)
-  const textEffectsPanelOpen = useEditorStore((s) => s.textEffectsPanelOpen)
-  const setTextEffectsPanelOpen = useEditorStore((s) => s.setTextEffectsPanelOpen)
 
   const [openPopover, setOpenPopover] = useState<PopoverKey>(null)
-  const [hoverTip, setHoverTip] = useState<{ label: string; x: number; y: number } | null>(null)
   const [fontSearch, setFontSearch] = useState('')
-
-  const tipHandlers = (label: string) => ({
-    onMouseEnter: (e: React.MouseEvent<HTMLElement>) => {
-      const rect = e.currentTarget.getBoundingClientRect()
-      setHoverTip({ label, x: rect.left + rect.width / 2, y: rect.bottom + 8 })
-    },
-    onMouseLeave: () => setHoverTip(null),
-    onFocus: (e: React.FocusEvent<HTMLElement>) => {
-      const rect = e.currentTarget.getBoundingClientRect()
-      setHoverTip({ label, x: rect.left + rect.width / 2, y: rect.bottom + 8 })
-    },
-    onBlur: () => setHoverTip(null),
-  })
   const [graphicSlotState, setGraphicSlotState] = useState<{ forId: string | null; slot: number | 'all' }>({
     forId: null,
     slot: 0,
@@ -256,7 +146,6 @@ export function TextToolbar() {
     textId: 'all',
   })
   const toolbarRef = useRef<HTMLDivElement | null>(null)
-  const bgImageInputRef = useRef<HTMLInputElement | null>(null)
   const dragSnapshotRef = useRef<EditorSnapshot | null>(null)
   const bgRenderSeqRef = useRef(0)
   const bgRafRef = useRef<number | null>(null)
@@ -274,11 +163,11 @@ export function TextToolbar() {
   const activeStaticTpl = collage?.activeStaticTemplateId
     ? findStaticCollageTemplate(collage.activeStaticTemplateId)
     : undefined
-  const canEditCollageBg = Boolean(collage)
+  const canEditCollageBg = Boolean(collage && !activeStaticTpl?.backgroundImageSrc)
 
   const handleTemplateBgChange = (hex: string, commit = false) => {
     if (!collage) return
-    const nextCollage: CollageState = { ...collage, borderColor: hex, backgroundImageSrc: undefined }
+    const nextCollage: CollageState = { ...collage, borderColor: hex }
     if (!commit) {
       pendingBgRef.current = nextCollage
       if (bgRafRef.current !== null) return
@@ -299,38 +188,6 @@ export function TextToolbar() {
       bgRafRef.current = null
     }
     pendingBgRef.current = null
-    const seq = ++bgRenderSeqRef.current
-    void renderCollageImage(nextCollage).then((rendered) => {
-      if (seq !== bgRenderSeqRef.current) return
-      setCollage(nextCollage, rendered, true)
-    })
-  }
-
-  const handleTemplateBgImageFile = async (e: ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0]
-    e.target.value = ''
-    if (!collage || !file || !isSupportedImageFile(file)) return
-    try {
-      const src = await readFileAsDataUrl(file)
-      if (!src) return
-      const nextCollage: CollageState = {
-        ...collage,
-        backgroundImageSrc: src,
-        backgroundImageFit: 'contain',
-      }
-      const seq = ++bgRenderSeqRef.current
-      void renderCollageImage(nextCollage).then((rendered) => {
-        if (seq !== bgRenderSeqRef.current) return
-        setCollage(nextCollage, rendered, true)
-      })
-    } catch {
-      // Ignore unreadable image
-    }
-  }
-
-  const handleRemoveTemplateBgImage = () => {
-    if (!collage || !collage.backgroundImageSrc) return
-    const nextCollage: CollageState = { ...collage, backgroundImageSrc: undefined }
     const seq = ++bgRenderSeqRef.current
     void renderCollageImage(nextCollage).then((rendered) => {
       if (seq !== bgRenderSeqRef.current) return
@@ -679,22 +536,18 @@ export function TextToolbar() {
       : 'left-1/2 -translate-x-1/2'
 
   return (
-    <>
-      <div
-        ref={toolbarRef}
-        className="relative z-20 flex w-full shrink-0 justify-center border-b border-slate-200/90 bg-white/95 px-2 py-1.5 backdrop-blur-md dark:border-slate-800 dark:bg-[#14171f]/95 sm:px-4"
-      >
+    <div
+      ref={toolbarRef}
+      className="relative z-20 flex w-full shrink-0 justify-center border-b border-slate-200/90 bg-white/95 px-2 py-1.5 backdrop-blur-md dark:border-slate-800 dark:bg-[#14171f]/95 sm:px-4"
+    >
       <div className="no-scrollbar flex max-w-full items-center gap-1 overflow-x-auto py-0.5">
         {/* Font Family */}
         <button
           type="button"
           disabled={!hasTextControl}
-          onClick={() => {
-            setHoverTip(null)
-            togglePopover('font')
-          }}
+          onClick={() => togglePopover('font')}
+          title="Font Family"
           aria-label="Font family"
-          {...tipHandlers('Font Family')}
           className={`${btnBase} max-w-[104px] justify-between gap-1 px-2 disabled:cursor-not-allowed disabled:opacity-40 sm:max-w-[168px] sm:gap-1.5 sm:px-2.5 ${
             activePopover === 'font' ? btnActive : btnIdle
           }`}
@@ -709,12 +562,9 @@ export function TextToolbar() {
         <button
           type="button"
           disabled={!hasTextControl}
-          onClick={() => {
-            setHoverTip(null)
-            togglePopover('size')
-          }}
+          onClick={() => togglePopover('size')}
+          title="Font Size"
           aria-label="Font Size"
-          {...tipHandlers('Font Size')}
           className={`${btnBase} gap-0.5 px-1.5 tabular-nums disabled:cursor-not-allowed disabled:opacity-40 sm:gap-1 sm:px-2 ${
             activePopover === 'size' ? btnActive : btnIdle
           }`}
@@ -729,12 +579,9 @@ export function TextToolbar() {
         <button
           type="button"
           disabled={!hasTextControl}
-          onClick={() => {
-            setHoverTip(null)
-            togglePopover('color')
-          }}
+          onClick={() => togglePopover('color')}
+          title="Text Color"
           aria-label="Text Color"
-          {...tipHandlers('Text Color')}
           className={`${btnBase} w-8 flex-col gap-0.5 disabled:cursor-not-allowed disabled:opacity-40 ${
             activePopover === 'color' ? btnActive : btnIdle
           }`}
@@ -750,17 +597,15 @@ export function TextToolbar() {
         {activeGraphic && (
           <button
             type="button"
-            onClick={() => {
-              setHoverTip(null)
-              togglePopover('graphicColor')
-            }}
+            onClick={() => togglePopover('graphicColor')}
+            title="Image / Icon Color"
             aria-label="Image Color"
-            {...tipHandlers('Image / Icon Color')}
-            className={`${btnBase} gap-1 px-2 ${
+            className={`${btnBase} gap-1.5 px-2 ${
               activePopover === 'graphicColor' ? btnActive : btnIdle
             }`}
           >
             <Palette className="h-3.5 w-3.5 shrink-0" />
+            <span className="hidden text-[11px] sm:inline">Image</span>
             <span className="flex items-center gap-0.5">
               {graphicSlots.length > 1 ? (
                 graphicSlots.slice(0, 3).map((slot) => (
@@ -784,12 +629,9 @@ export function TextToolbar() {
         <button
           type="button"
           disabled={!hasTextControl}
-          onClick={() => {
-            setHoverTip(null)
-            togglePopover('align')
-          }}
+          onClick={() => togglePopover('align')}
+          title="Text Alignment"
           aria-label="Text Alignment"
-          {...tipHandlers('Text Alignment')}
           className={`${btnBase} gap-0.5 px-1.5 disabled:cursor-not-allowed disabled:opacity-40 ${
             activePopover === 'align' ? btnActive : btnIdle
           }`}
@@ -802,8 +644,8 @@ export function TextToolbar() {
         <button
           type="button"
           disabled={!hasTextControl}
+          title="Bold"
           aria-label="Bold"
-          {...tipHandlers('Bold')}
           onClick={() => {
             const next = fontWeight === 'bold' ? 'normal' : 'bold'
             setTextDraft({ fontWeight: next })
@@ -819,8 +661,8 @@ export function TextToolbar() {
         <button
           type="button"
           disabled={!hasTextControl}
+          title="Italic"
           aria-label="Italic"
-          {...tipHandlers('Italic')}
           onClick={() => {
             const next = fontStyle === 'italic' ? 'normal' : 'italic'
             setTextDraft({ fontStyle: next })
@@ -833,57 +675,11 @@ export function TextToolbar() {
           <Italic className="h-3.5 w-3.5" />
         </button>
 
-        {/* Line Height (Fotor IT icon) */}
-        <button
-          type="button"
-          disabled={!selectedText}
-          aria-label="Line Height"
-          {...tipHandlers('Line Height')}
-          onClick={() => {
-            setHoverTip(null)
-            togglePopover('lineHeight')
-          }}
-          className={`${btnBase} w-8 disabled:cursor-not-allowed disabled:opacity-40 ${
-            activePopover === 'lineHeight' ||
-            (selectedText && Math.abs((selectedText.lineHeight ?? 1.16) - 1.16) > 0.01)
-              ? btnActive
-              : btnIdle
-          }`}
-        >
-          <svg viewBox="0 0 16 16" className="h-3.5 w-3.5" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-            <path d="M4.2 3v10M2.6 4.7 4.2 3l1.6 1.7M2.6 11.3 4.2 13l1.6-1.7" />
-            <path d="M8.5 3.5h5M11 3.5v9" />
-          </svg>
-        </button>
-
-        {/* Letter Spacing (Fotor A↕ icon) */}
-        <button
-          type="button"
-          disabled={!selectedText}
-          aria-label="Letter Spacing"
-          {...tipHandlers('Letter Spacing')}
-          onClick={() => {
-            setHoverTip(null)
-            togglePopover('letterSpacing')
-          }}
-          className={`${btnBase} w-8 disabled:cursor-not-allowed disabled:opacity-40 ${
-            activePopover === 'letterSpacing' ||
-            (selectedText && (selectedText.charSpacing ?? 0) !== 0)
-              ? btnActive
-              : btnIdle
-          }`}
-        >
-          <svg viewBox="0 0 16 16" className="h-3.5 w-3.5" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-            <path d="M2.5 12.5 5.5 3.5l3 9M3.5 9.8h4" />
-            <path d="M12.2 3v10M10.7 11.4l1.5 1.6 1.5-1.6" />
-          </svg>
-        </button>
-
         <button
           type="button"
           disabled={!hasTextControl}
+          title="Underline"
           aria-label="Underline"
-          {...tipHandlers('Underline')}
           onClick={() => {
             const next = !underline
             setTextDraft({ underline: next })
@@ -896,126 +692,49 @@ export function TextToolbar() {
           <Underline className="h-3.5 w-3.5" />
         </button>
 
-        {/* Uppercase / Case Toggle (AA, Cmd+K) */}
-        <button
-          type="button"
-          disabled={!selectedText}
-          aria-label="Uppercase"
-          {...tipHandlers('Uppercase (⌘K / Ctrl+K)')}
-          onClick={() => {
-            if (!selectedText) return
-            updateText(selectedText.id, { text: toggleTextCase(selectedText.text) }, true)
-          }}
-          className={`${btnBase} w-8 text-[11px] font-bold disabled:cursor-not-allowed disabled:opacity-40 ${
-            selectedText &&
-            selectedText.text === selectedText.text.toUpperCase() &&
-            selectedText.text !== selectedText.text.toLowerCase()
-              ? btnActive
-              : btnIdle
-          }`}
-        >
-          AA
-        </button>
-
-        {/* Text Highlight / Background Fill */}
-        <button
-          type="button"
-          disabled={!selectedText}
-          aria-label="Highlight Color"
-          {...tipHandlers('Highlight Color')}
-          onClick={() => {
-            setHoverTip(null)
-            togglePopover('highlight')
-          }}
-          className={`${btnBase} w-8 disabled:cursor-not-allowed disabled:opacity-40 ${
-            activePopover === 'highlight' || Boolean(selectedText?.textBackgroundColor)
-              ? btnActive
-              : btnIdle
-          }`}
-        >
-          <svg viewBox="0 0 16 16" className="h-3.5 w-3.5" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-            <path d="m9.5 2.5 4 4-6.5 6.5H3V9Z" />
-            <path d="M2.5 13.5h11" stroke={selectedText?.textBackgroundColor || 'currentColor'} strokeWidth="2.2" />
-          </svg>
-        </button>
-
-        {/* Transparency (checkerboard icon) */}
-        <button
-          type="button"
-          disabled={!hasSelection}
-          aria-label="Transparency"
-          {...tipHandlers(`Transparency (${opacity}%)`)}
-          onClick={() => {
-            setHoverTip(null)
-            togglePopover('transparency')
-          }}
-          className={`${btnBase} w-8 disabled:cursor-not-allowed disabled:opacity-40 ${
-            activePopover === 'transparency' || opacity < 100 ? btnActive : btnIdle
-          }`}
-        >
-          <svg viewBox="0 0 16 16" className="h-3.5 w-3.5" fill="currentColor" aria-hidden="true">
-            <rect x="2" y="2" width="3" height="3" rx="0.4" />
-            <rect x="8" y="2" width="3" height="3" rx="0.4" />
-            <rect x="5" y="5" width="3" height="3" rx="0.4" />
-            <rect x="11" y="5" width="3" height="3" rx="0.4" />
-            <rect x="2" y="8" width="3" height="3" rx="0.4" />
-            <rect x="8" y="8" width="3" height="3" rx="0.4" />
-            <rect x="5" y="11" width="3" height="3" rx="0.4" />
-            <rect x="11" y="11" width="3" height="3" rx="0.4" />
-          </svg>
-        </button>
-
         <span className="mx-0.5 h-4 w-px shrink-0 bg-slate-200 dark:bg-slate-700" />
 
         {/* Opacity & Rotation */}
         <button
           type="button"
-          onClick={() => {
-            setHoverTip(null)
-            togglePopover('transform')
-          }}
+          onClick={() => togglePopover('transform')}
+          title="Opacity & Rotation"
           aria-label="Opacity and Rotation"
-          {...tipHandlers(
-            opacity < 100 || rotation !== 0
-              ? `Opacity (${opacity}%) · Rotation (${rotation}°)`
-              : 'Opacity & Rotation',
-          )}
-          className={`${btnBase} w-8 ${
+          className={`${btnBase} gap-1 px-2 ${
             activePopover === 'transform' || opacity < 100 || rotation !== 0 ? btnActive : btnIdle
           }`}
         >
           <RotateCw className="h-3.5 w-3.5" />
+          <span className="hidden tabular-nums lg:inline">
+            {opacity}%{rotation !== 0 ? ` · ${rotation}°` : ''}
+          </span>
         </button>
 
         {/* Drop Shadow */}
         <button
           type="button"
-          onClick={() => {
-            setHoverTip(null)
-            togglePopover('shadow')
-          }}
+          onClick={() => togglePopover('shadow')}
+          title="Drop Shadow"
           aria-label="Drop Shadow"
-          {...tipHandlers('Drop Shadow')}
-          className={`${btnBase} w-8 ${
+          className={`${btnBase} gap-1 px-2 ${
             activePopover === 'shadow' || shadow.enabled ? btnActive : btnIdle
           }`}
         >
           <Sparkles className="h-3.5 w-3.5" />
+          <span className="hidden lg:inline">Shadow</span>
         </button>
 
         {/* Edit Text Content */}
         {(selectedText || (isGroupSelected && groupTexts.length > 0)) && (
           <button
             type="button"
-            onClick={() => {
-              setHoverTip(null)
-              togglePopover('edit')
-            }}
+            onClick={() => togglePopover('edit')}
+            title="Edit Text Content"
             aria-label="Edit Text Content"
-            {...tipHandlers('Edit Text')}
-            className={`${btnBase} w-8 ${activePopover === 'edit' ? btnActive : btnIdle}`}
+            className={`${btnBase} gap-1 px-2 ${activePopover === 'edit' ? btnActive : btnIdle}`}
           >
             <PenLine className="h-3.5 w-3.5" />
+            <span className="hidden sm:inline">Edit</span>
           </button>
         )}
 
@@ -1024,15 +743,15 @@ export function TextToolbar() {
           <button
             type="button"
             onClick={() => {
-              setHoverTip(null)
               ungroupTemplate(selectedId)
               setOpenPopover(null)
             }}
+            title="Ungroup elements to move individually"
             aria-label="Ungroup"
-            {...tipHandlers('Ungroup')}
-            className={`${btnBase} w-8 ${btnIdle}`}
+            className={`${btnBase} gap-1 px-2 ${btnIdle}`}
           >
             <Ungroup className="h-3.5 w-3.5" />
+            <span className="hidden sm:inline">Ungroup</span>
           </button>
         )}
 
@@ -1040,15 +759,15 @@ export function TextToolbar() {
           <button
             type="button"
             onClick={() => {
-              setHoverTip(null)
               regroupTemplate(memberGroupId)
               setOpenPopover(null)
             }}
+            title="Group template elements together"
             aria-label="Group"
-            {...tipHandlers('Group')}
-            className={`${btnBase} w-8 ${btnIdle}`}
+            className={`${btnBase} gap-1 px-2 ${btnIdle}`}
           >
             <GroupIcon className="h-3.5 w-3.5" />
+            <span className="hidden sm:inline">Group</span>
           </button>
         )}
 
@@ -1056,83 +775,32 @@ export function TextToolbar() {
           <button
             type="button"
             onClick={() => {
-              setHoverTip(null)
               setSelectedId(memberGroupId)
               setOpenPopover(null)
             }}
+            title="Select whole group"
             aria-label="Select Group"
-            {...tipHandlers('Select Group')}
-            className={`${btnBase} w-8 ${btnActive}`}
+            className={`${btnBase} gap-1 px-2 ${btnActive}`}
           >
             <GroupIcon className="h-3.5 w-3.5" />
+            <span className="hidden sm:inline">Group</span>
           </button>
         )}
 
-        {/* Template / Collage Background Color or Image */}
+        {/* Template / Collage Background Color */}
         {canEditCollageBg && collage && (
           <button
             type="button"
-            onClick={() => {
-              setHoverTip(null)
-              togglePopover('bg')
-            }}
-            aria-label="Change background color or image"
-            {...tipHandlers('Background')}
-            className={`${btnBase} w-8 ${activePopover === 'bg' ? btnActive : btnIdle}`}
+            onClick={() => togglePopover('bg')}
+            title="Change background color"
+            aria-label="Change background color"
+            className={`${btnBase} gap-1.5 px-2 ${activePopover === 'bg' ? btnActive : btnIdle}`}
           >
-            {collage.backgroundImageSrc ? (
-              <img
-                src={collage.backgroundImageSrc}
-                alt="Background"
-                className="h-4 w-4 rounded-full border border-slate-300 object-cover shadow-2xs dark:border-slate-500"
-              />
-            ) : (
-              <span
-                className="h-4 w-4 rounded-full border border-slate-300 shadow-2xs dark:border-slate-500"
-                style={{ backgroundColor: collage.borderColor || '#ffffff' }}
-              />
-            )}
-          </button>
-        )}
-
-        {/* Text Effects (opens left sidebar Effects panel like Fotor) */}
-        {selectedText && (
-          <button
-            type="button"
-            onClick={() => {
-              setOpenPopover(null)
-              setTextEffectsPanelOpen(!textEffectsPanelOpen)
-            }}
-            aria-label="Text Effects"
-            aria-pressed={textEffectsPanelOpen}
-            {...tipHandlers('Effects')}
-            className={`${btnBase} px-2.5 text-xs font-semibold ${
-              textEffectsPanelOpen || (selectedText.textEffect && selectedText.textEffect !== 'none') || Boolean(selectedText.effectCurve)
-                ? btnActive
-                : btnIdle
-            }`}
-          >
-            Effects
-          </button>
-        )}
-
-        {/* Align to Page (for selected text, graphic, or group) */}
-        {hasSelection && image && (
-          <button
-            type="button"
-            onClick={() => {
-              setHoverTip(null)
-              togglePopover('alignPage')
-            }}
-            aria-label="Align to Page"
-            {...tipHandlers('Align to Page')}
-            className={`${btnBase} w-8 ${activePopover === 'alignPage' ? btnActive : btnIdle}`}
-          >
-            <svg viewBox="0 0 16 16" className="h-3.5 w-3.5" fill="currentColor" aria-hidden="true">
-              <rect x="2" y="2" width="1.6" height="12" rx="0.5" />
-              <rect x="5" y="4" width="9" height="3.2" rx="0.7" />
-              <rect x="5" y="8.8" width="5.8" height="3.2" rx="0.7" />
-            </svg>
+            <span
+              className="h-4 w-4 rounded-full border border-slate-300 shadow-2xs dark:border-slate-500"
+              style={{ backgroundColor: collage.borderColor || '#ffffff' }}
+            />
+            <span className="hidden text-[11px] font-semibold lg:inline">BG</span>
           </button>
         )}
 
@@ -1140,120 +808,31 @@ export function TextToolbar() {
         {totalLayers > 0 && (
           <button
             type="button"
-            onClick={() => {
-              setHoverTip(null)
-              togglePopover('layers')
-            }}
+            onClick={() => togglePopover('layers')}
+            title="Text Layers"
             aria-label="Text Layers"
-            {...tipHandlers(`Layers (${totalLayers})`)}
-            className={`${btnBase} w-8 ${activePopover === 'layers' ? btnActive : btnIdle}`}
+            className={`${btnBase} gap-1 px-2 ${activePopover === 'layers' ? btnActive : btnIdle}`}
           >
             <Layers className="h-3.5 w-3.5" />
+            <span className="tabular-nums text-[11px]">{totalLayers}</span>
           </button>
         )}
 
-        {/* Lock / Unlock Selected Text / Graphic / Group */}
-        {hasSelection && selectedId && (() => {
-          const isSelectionLocked = Boolean(
-            selectedText?.locked ||
-              selectedGraphic?.locked ||
-              (groupTexts.length > 0 && groupTexts.every((t) => t.locked)) ||
-              (groupGraphics.length > 0 && groupGraphics.every((g) => g.locked)),
-          )
-          const isSelectionHidden = Boolean(
-            selectedText?.hidden ||
-              selectedGraphic?.hidden ||
-              (groupTexts.length > 0 && groupTexts.every((t) => t.hidden)) ||
-              (groupGraphics.length > 0 && groupGraphics.every((g) => g.hidden)),
-          )
-          const handleToggleTextLock = () => {
-            const nextLocked = !isSelectionLocked
-            setOpenPopover(null)
-            if (selectedText) {
-              updateText(selectedText.id, { locked: nextLocked }, true)
-            } else if (selectedGraphic) {
-              updateTextGraphic(selectedGraphic.id, { locked: nextLocked }, true)
-            } else {
-              updateTextGroup(
-                groupTexts.map((t) => ({ id: t.id, updates: { locked: nextLocked } })),
-                groupGraphics.map((g) => ({ id: g.id, updates: { locked: nextLocked } })),
-                true,
-              )
-            }
-          }
-          const handleToggleTextHidden = () => {
-            const nextHidden = !isSelectionHidden
-            setOpenPopover(null)
-            if (selectedText) {
-              updateText(selectedText.id, { hidden: nextHidden }, true)
-            } else if (selectedGraphic) {
-              updateTextGraphic(selectedGraphic.id, { hidden: nextHidden }, true)
-            } else {
-              updateTextGroup(
-                groupTexts.map((t) => ({ id: t.id, updates: { hidden: nextHidden } })),
-                groupGraphics.map((g) => ({ id: g.id, updates: { hidden: nextHidden } })),
-                true,
-              )
-            }
-          }
-          return (
-            <>
-              <button
-                type="button"
-                onClick={handleToggleTextLock}
-                aria-label={isSelectionLocked ? 'Unlock' : 'Lock'}
-                aria-pressed={isSelectionLocked}
-                {...tipHandlers(isSelectionLocked ? 'Unlock' : 'Lock')}
-                className={`${btnBase} w-8 ${isSelectionLocked ? btnActive : btnIdle}`}
-              >
-                {isSelectionLocked ? (
-                  <Lock className="h-3.5 w-3.5" />
-                ) : (
-                  <Unlock className="h-3.5 w-3.5" />
-                )}
-              </button>
-              <button
-                type="button"
-                onClick={handleToggleTextHidden}
-                aria-label={isSelectionHidden ? 'Show' : 'Hide'}
-                aria-pressed={isSelectionHidden}
-                {...tipHandlers(isSelectionHidden ? 'Show' : 'Hide')}
-                className={`${btnBase} w-8 ${isSelectionHidden ? btnActive : btnIdle}`}
-              >
-                {isSelectionHidden ? (
-                  <EyeOff className="h-3.5 w-3.5" />
-                ) : (
-                  <Eye className="h-3.5 w-3.5" />
-                )}
-              </button>
-            </>
-          )
-        })()}
-
         {/* Delete Selected */}
-        {hasSelection && selectedId && (() => {
-          const isSelectionLocked = Boolean(
-            selectedText?.locked ||
-              selectedGraphic?.locked ||
-              groupTexts.some((t) => t.locked) ||
-              groupGraphics.some((g) => g.locked),
-          )
-          return (
+        {hasSelection && selectedId && (
           <button
             type="button"
-            disabled={isSelectionLocked}
             onClick={() => {
               deleteSelected(selectedId)
               setOpenPopover(null)
             }}
+            title="Delete Selected"
             aria-label="Delete Selected"
-            {...tipHandlers(isSelectionLocked ? 'Unlock to delete' : 'Delete')}
-            className="flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-lg border border-red-200 bg-red-50 text-red-600 transition hover:bg-red-100 disabled:cursor-not-allowed disabled:opacity-40 dark:border-red-900/50 dark:bg-red-950/40 dark:text-red-400 dark:hover:bg-red-950/70"
+            className="flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-lg border border-red-200 bg-red-50 text-red-600 transition hover:bg-red-100 dark:border-red-900/50 dark:bg-red-950/40 dark:text-red-400 dark:hover:bg-red-950/70"
           >
             <Trash2 className="h-3.5 w-3.5" />
           </button>
-          )
-        })()}
+        )}
       </div>
 
       {/* Popovers rendered outside overflow-x-auto so they never clip */}
@@ -1473,423 +1052,36 @@ export function TextToolbar() {
             </div>
           )}
 
-          {activePopover === 'align' && (() => {
-            const bounds = computeSelectionBounds(
-              selectedText,
-              selectedGraphic,
-              groupTexts,
-              groupGraphics,
-            )
-            const tol = 2
-            const vDisabled =
-              bounds && image
-                ? {
-                    top: Math.abs(bounds.y - 0) <= tol,
-                    middle: Math.abs(bounds.y - (image.height - bounds.height) / 2) <= tol,
-                    bottom: Math.abs(bounds.y - (image.height - bounds.height)) <= tol,
-                  }
-                : { top: false, middle: false, bottom: false }
-
-            const handleAlignVertical = (target: 'top' | 'middle' | 'bottom') => {
-              if (!bounds || !image) return
-              let dy = 0
-              if (target === 'top') dy = -bounds.y
-              else if (target === 'middle') dy = (image.height - bounds.height) / 2 - bounds.y
-              else if (target === 'bottom') dy = image.height - bounds.height - bounds.y
-
-              if (selectedText) {
-                updateText(selectedText.id, { y: Math.round(selectedText.y + dy) }, true)
-              } else if (selectedGraphic) {
-                updateTextGraphic(
-                  selectedGraphic.id,
-                  { y: Math.round(selectedGraphic.y + dy) },
-                  true,
-                )
-              } else {
-                updateTextGroup(
-                  groupTexts.map((t) => ({ id: t.id, updates: { y: Math.round(t.y + dy) } })),
-                  groupGraphics.map((g) => ({ id: g.id, updates: { y: Math.round(g.y + dy) } })),
-                  true,
-                )
-              }
-            }
-
-            return (
-              <div className="flex flex-col gap-3">
-                <div className="flex flex-col gap-1.5">
-                  <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-                    Align Horizontally
-                  </span>
-                  <div className="flex flex-col gap-0.5">
-                    {(
-                      [
-                        { id: 'left', label: 'Left', Icon: AlignLeft },
-                        { id: 'center', label: 'Center', Icon: AlignCenter },
-                        { id: 'right', label: 'Right', Icon: AlignRight },
-                        { id: 'justify', label: 'Justify', Icon: AlignLeft },
-                      ] as const satisfies ReadonlyArray<{
-                        id: TextAlign
-                        label: string
-                        Icon: typeof AlignLeft
-                      }>
-                    ).map(({ id, label, Icon }) => (
-                      <button
-                        key={id}
-                        type="button"
-                        onClick={() => {
-                          setTextDraft({ textAlign: id })
-                          applyTextProps({ textAlign: id })
-                        }}
-                        className={`flex h-8 cursor-pointer items-center gap-2 rounded-lg px-2.5 text-left text-xs font-medium transition ${
-                          textAlign === id
-                            ? 'bg-teal-50 text-teal-700 dark:bg-teal-500/15 dark:text-teal-300'
-                            : 'text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800'
-                        }`}
-                      >
-                        <Icon className="h-3.5 w-3.5 shrink-0" />
-                        <span>{label}</span>
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                {bounds && image && (
-                  <div className="flex flex-col gap-1.5 border-t border-slate-100 pt-2.5 dark:border-slate-800">
-                    <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-                      Align Vertically
-                    </span>
-                    <div className="flex flex-col gap-0.5">
-                      {(
-                        [
-                          { id: 'top', label: 'Top' },
-                          { id: 'middle', label: 'Middle' },
-                          { id: 'bottom', label: 'Bottom' },
-                        ] as const
-                      ).map(({ id, label }) => {
-                        const isDisabled = vDisabled[id]
-                        return (
-                          <button
-                            key={id}
-                            type="button"
-                            disabled={isDisabled}
-                            onClick={() => handleAlignVertical(id)}
-                            className={`flex h-8 items-center gap-2 rounded-lg px-2.5 text-left text-xs font-medium transition ${
-                              isDisabled
-                                ? 'cursor-not-allowed text-slate-400/60 dark:text-slate-500/60'
-                                : 'cursor-pointer text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800'
-                            }`}
-                          >
-                            <svg
-                              viewBox="0 0 16 16"
-                              className="h-3.5 w-3.5 shrink-0"
-                              fill="currentColor"
-                              aria-hidden="true"
-                            >
-                              {id === 'top' && (
-                                <>
-                                  <rect x="2" y="2" width="12" height="1.6" rx="0.4" />
-                                  <rect x="7.2" y="5" width="1.6" height="9" rx="0.4" />
-                                  <path d="M5.2 7.8 8 5l2.8 2.8" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
-                                </>
-                              )}
-                              {id === 'middle' && (
-                                <>
-                                  <rect x="2" y="7.2" width="12" height="1.6" rx="0.4" />
-                                  <rect x="4" y="3" width="3" height="10" rx="0.6" />
-                                  <rect x="9" y="4.8" width="3" height="6.4" rx="0.6" />
-                                </>
-                              )}
-                              {id === 'bottom' && (
-                                <>
-                                  <rect x="2" y="12.4" width="12" height="1.6" rx="0.4" />
-                                  <rect x="7.2" y="2" width="1.6" height="9" rx="0.4" />
-                                  <path d="M5.2 8.2 8 11l2.8-2.8" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
-                                </>
-                              )}
-                            </svg>
-                            <span>{label}</span>
-                          </button>
-                        )
-                      })}
-                    </div>
-                  </div>
-                )}
-              </div>
-            )
-          })()}
-
-          {activePopover === 'lineHeight' && selectedText && (
-            <div className="flex flex-col gap-2.5">
-              <div className="flex items-center justify-between">
-                <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-                  Line Height
-                </span>
-                <button
-                  type="button"
-                  onClick={() => updateText(selectedText.id, { lineHeight: 1.16 }, true)}
-                  className="cursor-pointer text-[11px] font-semibold text-teal-600 hover:underline dark:text-teal-400"
-                >
-                  Reset
-                </button>
-              </div>
-              <div className="flex items-center justify-between text-xs">
-                <span className="text-slate-600 dark:text-slate-300">Spacing</span>
-                <span className="font-semibold tabular-nums text-slate-700 dark:text-slate-200">
-                  {(selectedText.lineHeight ?? 1.16).toFixed(2)}
-                </span>
-              </div>
-              <input
-                type="range"
-                min={0.5}
-                max={3}
-                step={0.05}
-                value={selectedText.lineHeight ?? 1.16}
-                onChange={(e) =>
-                  updateText(selectedText.id, { lineHeight: Number(e.target.value) }, false)
-                }
-                onMouseUp={(e) =>
-                  updateText(
-                    selectedText.id,
-                    { lineHeight: Number((e.target as HTMLInputElement).value) },
-                    true,
-                  )
-                }
-                onTouchEnd={(e) =>
-                  updateText(
-                    selectedText.id,
-                    { lineHeight: Number((e.target as HTMLInputElement).value) },
-                    true,
-                  )
-                }
-                className="w-full cursor-pointer accent-teal-600"
-              />
-            </div>
-          )}
-
-          {activePopover === 'letterSpacing' && selectedText && (
-            <div className="flex flex-col gap-2.5">
-              <div className="flex items-center justify-between">
-                <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-                  Letter Spacing
-                </span>
-                <button
-                  type="button"
-                  onClick={() => updateText(selectedText.id, { charSpacing: 0 }, true)}
-                  className="cursor-pointer text-[11px] font-semibold text-teal-600 hover:underline dark:text-teal-400"
-                >
-                  Reset
-                </button>
-              </div>
-              <div className="flex items-center justify-between text-xs">
-                <span className="text-slate-600 dark:text-slate-300">Tracking</span>
-                <span className="font-semibold tabular-nums text-slate-700 dark:text-slate-200">
-                  {Math.round(selectedText.charSpacing ?? 0)}
-                </span>
-              </div>
-              <input
-                type="range"
-                min={-200}
-                max={800}
-                step={10}
-                value={Math.round(selectedText.charSpacing ?? 0)}
-                onChange={(e) =>
-                  updateText(selectedText.id, { charSpacing: Number(e.target.value) }, false)
-                }
-                onMouseUp={(e) =>
-                  updateText(
-                    selectedText.id,
-                    { charSpacing: Number((e.target as HTMLInputElement).value) },
-                    true,
-                  )
-                }
-                onTouchEnd={(e) =>
-                  updateText(
-                    selectedText.id,
-                    { charSpacing: Number((e.target as HTMLInputElement).value) },
-                    true,
-                  )
-                }
-                className="w-full cursor-pointer accent-teal-600"
-              />
-            </div>
-          )}
-
-          {activePopover === 'highlight' && selectedText && (() => {
-            const parsed = parseHighlightColor(selectedText.textBackgroundColor)
-            return (
-              <div className="flex flex-col gap-2.5">
-                <div className="flex items-center justify-between">
-                  <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-                    Highlight Color
-                  </span>
-                  {selectedText.textBackgroundColor && (
-                    <button
-                      type="button"
-                      onClick={() =>
-                        updateText(selectedText.id, { textBackgroundColor: undefined }, true)
-                      }
-                      className="cursor-pointer text-[11px] font-semibold text-rose-600 hover:underline dark:text-rose-400"
-                    >
-                      None
-                    </button>
-                  )}
-                </div>
-
-                {/* Highlight Opacity slider (matches Fotor's Highlight Color slider) */}
-                <div className="flex flex-col gap-1">
-                  <div className="flex items-center justify-between text-xs">
-                    <span className="text-slate-600 dark:text-slate-300">Opacity</span>
-                    <span className="font-semibold tabular-nums text-slate-700 dark:text-slate-200">
-                      {selectedText.textBackgroundColor ? parsed.opacity : 0}
-                    </span>
-                  </div>
-                  <input
-                    type="range"
-                    min={0}
-                    max={100}
-                    value={selectedText.textBackgroundColor ? parsed.opacity : 0}
-                    aria-label="Highlight opacity"
-                    onChange={(e) => {
-                      const val = Number(e.target.value)
-                      updateText(
-                        selectedText.id,
-                        {
-                          textBackgroundColor:
-                            val <= 0 ? undefined : buildHighlightColor(parsed.hex, val),
-                        },
-                        false,
-                      )
-                    }}
-                    onMouseUp={(e) => {
-                      const val = Number((e.target as HTMLInputElement).value)
-                      updateText(
-                        selectedText.id,
-                        {
-                          textBackgroundColor:
-                            val <= 0 ? undefined : buildHighlightColor(parsed.hex, val),
-                        },
-                        true,
-                      )
-                    }}
-                    onTouchEnd={(e) => {
-                      const val = Number((e.target as HTMLInputElement).value)
-                      updateText(
-                        selectedText.id,
-                        {
-                          textBackgroundColor:
-                            val <= 0 ? undefined : buildHighlightColor(parsed.hex, val),
-                        },
-                        true,
-                      )
-                    }}
-                    className="w-full cursor-pointer accent-teal-600"
-                  />
-                </div>
-
-                <div className="flex flex-wrap items-center gap-1.5">
-                  {HIGHLIGHT_SWATCHES.map((hex) => (
-                    <button
-                      key={hex}
-                      type="button"
-                      title={hex}
-                      onClick={() =>
-                        updateText(
-                          selectedText.id,
-                          {
-                            textBackgroundColor: buildHighlightColor(
-                              hex,
-                              selectedText.textBackgroundColor ? parsed.opacity || 100 : 100,
-                            ),
-                          },
-                          true,
-                        )
-                      }
-                      className={`h-6 w-6 cursor-pointer rounded-full border border-slate-300 transition hover:scale-110 dark:border-slate-600 ${
-                        selectedText.textBackgroundColor &&
-                        parsed.hex.toLowerCase() === hex.toLowerCase()
-                          ? 'ring-2 ring-teal-500 ring-offset-1'
-                          : ''
-                      }`}
-                      style={{ backgroundColor: hex }}
-                    />
-                  ))}
-                  <label
-                    title="Custom highlight color"
-                    className="relative h-6 w-7 cursor-pointer overflow-hidden rounded border border-slate-300 bg-gradient-to-tr from-rose-400 via-amber-300 to-sky-400 dark:border-slate-600"
-                  >
-                    <input
-                      type="color"
-                      aria-label="Custom highlight color"
-                      value={parsed.hex}
-                      onChange={(e) =>
-                        updateText(
-                          selectedText.id,
-                          {
-                            textBackgroundColor: buildHighlightColor(
-                              e.target.value,
-                              selectedText.textBackgroundColor ? parsed.opacity || 100 : 100,
-                            ),
-                          },
-                          false,
-                        )
-                      }
-                      onBlur={(e) =>
-                        updateText(
-                          selectedText.id,
-                          {
-                            textBackgroundColor: buildHighlightColor(
-                              e.target.value,
-                              selectedText.textBackgroundColor ? parsed.opacity || 100 : 100,
-                            ),
-                          },
-                          true,
-                        )
-                      }
-                      className="absolute inset-0 cursor-pointer opacity-0"
-                    />
-                  </label>
-                </div>
-              </div>
-            )
-          })()}
-
-          {activePopover === 'transparency' && (
-            <div className="flex flex-col gap-2.5">
-              <div className="flex items-center justify-between">
-                <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-                  Transparency
-                </span>
-                <span className="text-xs font-semibold tabular-nums text-slate-700 dark:text-slate-200">
-                  {opacity}%
-                </span>
-              </div>
-              <input
-                type="range"
-                min={0}
-                max={100}
-                value={opacity}
-                onChange={(e) => updateActiveOpacity(Number(e.target.value), false)}
-                onMouseUp={(e) =>
-                  updateActiveOpacity(Number((e.target as HTMLInputElement).value), true)
-                }
-                onTouchEnd={(e) =>
-                  updateActiveOpacity(Number((e.target as HTMLInputElement).value), true)
-                }
-                className="w-full cursor-pointer accent-teal-600"
-              />
-              <div className="grid grid-cols-4 gap-1">
-                {[25, 50, 75, 100].map((val) => (
+          {activePopover === 'align' && (
+            <div className="flex flex-col gap-2">
+              <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                Alignment
+              </span>
+              <div className="grid grid-cols-3 gap-1.5">
+                {(
+                  [
+                    { id: 'left', label: 'Left', Icon: AlignLeft },
+                    { id: 'center', label: 'Center', Icon: AlignCenter },
+                    { id: 'right', label: 'Right', Icon: AlignRight },
+                  ] as const satisfies ReadonlyArray<{
+                    id: TextAlign
+                    label: string
+                    Icon: typeof AlignLeft
+                  }>
+                ).map(({ id, label, Icon }) => (
                   <button
-                    key={val}
+                    key={id}
                     type="button"
-                    onClick={() => updateActiveOpacity(val, true)}
-                    className={`h-6 cursor-pointer rounded-md border text-[10px] font-semibold tabular-nums transition ${
-                      opacity === val
-                        ? 'border-teal-500 bg-teal-50 text-teal-700 dark:bg-teal-500/15 dark:text-teal-300'
-                        : 'border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300'
+                    onClick={() => {
+                      setTextDraft({ textAlign: id })
+                      applyTextProps({ textAlign: id })
+                    }}
+                    className={`flex h-8 cursor-pointer items-center justify-center gap-1.5 rounded-lg border text-xs font-medium transition ${
+                      textAlign === id ? btnActive : btnIdle
                     }`}
                   >
-                    {val}%
+                    <Icon className="h-3.5 w-3.5" />
+                    <span>{label}</span>
                   </button>
                 ))}
               </div>
@@ -2061,27 +1253,11 @@ export function TextToolbar() {
 
           {activePopover === 'bg' && canEditCollageBg && collage && (
             <div className="flex flex-col gap-2.5">
-              <input
-                ref={bgImageInputRef}
-                type="file"
-                accept={IMAGE_FILE_ACCEPT}
-                onChange={(e) => void handleTemplateBgImageFile(e)}
-                className="hidden"
-              />
               <div className="flex items-center justify-between">
                 <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-                  Background
+                  Background Color
                 </span>
-                {collage.backgroundImageSrc ? (
-                  <button
-                    type="button"
-                    onClick={handleRemoveTemplateBgImage}
-                    className="cursor-pointer text-[11px] font-semibold text-rose-600 hover:underline dark:text-rose-400"
-                  >
-                    Remove image
-                  </button>
-                ) : (
-                  activeStaticTpl &&
+                {activeStaticTpl &&
                   collage.borderColor.toLowerCase() !==
                     activeStaticTpl.backgroundColor.toLowerCase() && (
                     <button
@@ -2091,8 +1267,7 @@ export function TextToolbar() {
                     >
                       Reset
                     </button>
-                  )
-                )}
+                  )}
               </div>
               <div className="flex items-center justify-between gap-2">
                 <div className="flex flex-wrap items-center gap-1.5">
@@ -2112,7 +1287,6 @@ export function TextToolbar() {
                         aria-label={`Set background color ${hex}`}
                         onClick={() => handleTemplateBgChange(hex, true)}
                         className={`h-6 w-6 cursor-pointer rounded-full border border-slate-300 transition hover:scale-110 dark:border-slate-600 ${
-                          !collage.backgroundImageSrc &&
                           collage.borderColor.toLowerCase() === hex.toLowerCase()
                             ? 'ring-2 ring-teal-500 ring-offset-1'
                             : ''
@@ -2130,160 +1304,8 @@ export function TextToolbar() {
                   className="h-7 w-8 shrink-0 cursor-pointer rounded border border-slate-300 bg-transparent p-0 dark:border-slate-600"
                 />
               </div>
-              <button
-                type="button"
-                onClick={() => bgImageInputRef.current?.click()}
-                className="flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-teal-200 bg-teal-50 px-2.5 py-1.5 text-xs font-semibold text-teal-700 transition hover:bg-teal-100 dark:border-teal-700/60 dark:bg-teal-500/15 dark:text-teal-300"
-              >
-                <ImagePlus className="h-3.5 w-3.5" />
-                <span>{collage.backgroundImageSrc ? 'Replace BG Image' : 'Replace with Image'}</span>
-              </button>
             </div>
           )}
-
-          {activePopover === 'alignPage' && hasSelection && image && (() => {
-            const bounds = computeSelectionBounds(
-              selectedText,
-              selectedGraphic,
-              groupTexts,
-              groupGraphics,
-            )
-            if (!bounds) return null
-            const tol = 2
-            const disabledMap: Record<AlignPageTarget, boolean> = {
-              left: Math.abs(bounds.x - 0) <= tol,
-              center: Math.abs(bounds.x - (image.width - bounds.width) / 2) <= tol,
-              right: Math.abs(bounds.x - (image.width - bounds.width)) <= tol,
-              top: Math.abs(bounds.y - 0) <= tol,
-              middle: Math.abs(bounds.y - (image.height - bounds.height) / 2) <= tol,
-              bottom: Math.abs(bounds.y - (image.height - bounds.height)) <= tol,
-            }
-
-            const handleAlignPage = (target: AlignPageTarget) => {
-              let dx = 0
-              let dy = 0
-              if (target === 'left') dx = -bounds.x
-              else if (target === 'center') dx = (image.width - bounds.width) / 2 - bounds.x
-              else if (target === 'right') dx = image.width - bounds.width - bounds.x
-              else if (target === 'top') dy = -bounds.y
-              else if (target === 'middle') dy = (image.height - bounds.height) / 2 - bounds.y
-              else if (target === 'bottom') dy = image.height - bounds.height - bounds.y
-
-              if (selectedText) {
-                updateText(
-                  selectedText.id,
-                  { x: Math.round(selectedText.x + dx), y: Math.round(selectedText.y + dy) },
-                  true,
-                )
-              } else if (selectedGraphic) {
-                updateTextGraphic(
-                  selectedGraphic.id,
-                  { x: Math.round(selectedGraphic.x + dx), y: Math.round(selectedGraphic.y + dy) },
-                  true,
-                )
-              } else {
-                updateTextGroup(
-                  groupTexts.map((t) => ({
-                    id: t.id,
-                    updates: { x: Math.round(t.x + dx), y: Math.round(t.y + dy) },
-                  })),
-                  groupGraphics.map((g) => ({
-                    id: g.id,
-                    updates: { x: Math.round(g.x + dx), y: Math.round(g.y + dy) },
-                  })),
-                  true,
-                )
-              }
-            }
-
-            return (
-              <div className="flex flex-col gap-2">
-                <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
-                  Align to Page
-                </span>
-                <div className="grid grid-cols-2 gap-1">
-                  {(
-                    [
-                      { id: 'left', label: 'Left' },
-                      { id: 'right', label: 'Right' },
-                      { id: 'center', label: 'Center' },
-                      { id: 'middle', label: 'Middle' },
-                      { id: 'top', label: 'Top' },
-                      { id: 'bottom', label: 'Bottom' },
-                    ] as const
-                  ).map(({ id, label }) => {
-                    const isDisabled = disabledMap[id]
-                    return (
-                      <button
-                        key={id}
-                        type="button"
-                        disabled={isDisabled}
-                        onClick={() => handleAlignPage(id)}
-                        className={`flex items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-medium transition ${
-                          isDisabled
-                            ? 'cursor-not-allowed text-slate-400/60 dark:text-slate-500/60'
-                            : 'cursor-pointer text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800'
-                        }`}
-                      >
-                        <span className="flex h-4 w-4 items-center justify-center">
-                          <svg
-                            viewBox="0 0 16 16"
-                            className="h-3.5 w-3.5"
-                            fill="currentColor"
-                            aria-hidden="true"
-                          >
-                            {id === 'left' && (
-                              <>
-                                <rect x="2" y="2" width="1.6" height="12" rx="0.4" />
-                                <rect x="5" y="4" width="8.5" height="3" rx="0.6" />
-                                <rect x="5" y="9" width="5.5" height="3" rx="0.6" />
-                              </>
-                            )}
-                            {id === 'right' && (
-                              <>
-                                <rect x="12.4" y="2" width="1.6" height="12" rx="0.4" />
-                                <rect x="2.5" y="4" width="8.5" height="3" rx="0.6" />
-                                <rect x="5.5" y="9" width="5.5" height="3" rx="0.6" />
-                              </>
-                            )}
-                            {id === 'center' && (
-                              <>
-                                <rect x="7.2" y="2" width="1.6" height="12" rx="0.4" />
-                                <rect x="3" y="4" width="10" height="3" rx="0.6" />
-                                <rect x="4.8" y="9" width="6.4" height="3" rx="0.6" />
-                              </>
-                            )}
-                            {id === 'middle' && (
-                              <>
-                                <rect x="2" y="7.2" width="12" height="1.6" rx="0.4" />
-                                <rect x="4" y="3" width="3" height="10" rx="0.6" />
-                                <rect x="9" y="4.8" width="3" height="6.4" rx="0.6" />
-                              </>
-                            )}
-                            {id === 'top' && (
-                              <>
-                                <rect x="2" y="2" width="12" height="1.6" rx="0.4" />
-                                <rect x="4" y="5" width="3" height="8.5" rx="0.6" />
-                                <rect x="9" y="5" width="3" height="5.5" rx="0.6" />
-                              </>
-                            )}
-                            {id === 'bottom' && (
-                              <>
-                                <rect x="2" y="12.4" width="12" height="1.6" rx="0.4" />
-                                <rect x="4" y="2.5" width="3" height="8.5" rx="0.6" />
-                                <rect x="9" y="5.5" width="3" height="5.5" rx="0.6" />
-                              </>
-                            )}
-                          </svg>
-                        </span>
-                        <span>{label}</span>
-                      </button>
-                    )
-                  })}
-                </div>
-              </div>
-            )
-          })()}
 
           {activePopover === 'layers' && (
             <div className="flex flex-col gap-2">
@@ -2463,21 +1485,6 @@ export function TextToolbar() {
           )}
         </div>
       )}
-      </div>
-
-      {/* Instant Fotor-style Hover Tooltip (outside backdrop-blur-md so fixed matches viewport) */}
-      {hoverTip && !activePopover && (
-        <div
-          role="tooltip"
-          style={{
-            top: hoverTip.y,
-            left: Math.min(window.innerWidth - 90, Math.max(70, hoverTip.x)),
-          }}
-          className="pointer-events-none fixed z-50 -translate-x-1/2 whitespace-nowrap rounded-md bg-slate-900 px-2.5 py-1 text-[11px] font-medium text-white shadow-lg dark:bg-slate-800 dark:ring-1 dark:ring-slate-700"
-        >
-          {hoverTip.label}
-        </div>
-      )}
-    </>
+    </div>
   )
 }

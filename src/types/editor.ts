@@ -1,4 +1,4 @@
-export type TextAlign = 'left' | 'center' | 'right' | 'justify'
+export type TextAlign = 'left' | 'center' | 'right'
 
 export type ShapeType =
   | 'rectangle'
@@ -101,23 +101,6 @@ export type MosaicPattern = 'square' | 'triangle' | 'hexagon'
 export type MosaicBrushMode = 'add' | 'erase'
 export type CutoutArea = 'keep' | 'remove'
 export type CutoutBrushMode = 'add' | 'erase'
-export type BlurMode = 'circular' | 'linear'
-
-export type BlurRegion = {
-  cx: number // 0..1 normalized horizontal center
-  cy: number // 0..1 normalized vertical center
-  radius: number // circular radius as fraction of min(width, height)
-  linearSize: number // linear half-band width as fraction of min(width, height)
-  angle: number // linear band rotation in degrees (-180..180)
-}
-
-export const DEFAULT_BLUR_REGION: BlurRegion = {
-  cx: 0.5,
-  cy: 0.5,
-  radius: 0.34,
-  linearSize: 0.2,
-  angle: 0,
-}
 
 export type FilterSettings = {
   preset: FilterPresetId
@@ -137,17 +120,6 @@ export type GraphicColorSlot = {
   current: string
   label: string
 }
-
-export type TextEffectId =
-  | 'none'
-  | 'shadow'
-  | 'stroke'
-  | 'stroke-shadow'
-  | 'stereo'
-  | 'duplicate-stroke'
-  | 'vintage'
-  | 'neon'
-  | 'glitch'
 
 export type TextObject = {
   id: string
@@ -169,18 +141,8 @@ export type TextObject = {
   strokeWidth?: number
   paintFirst?: 'fill' | 'stroke'
   charSpacing?: number
-  lineHeight?: number
-  textBackgroundColor?: string
   opacity: number // 0 to 100
   shadow: TextShadowConfig
-  textEffect?: TextEffectId
-  effectColor?: string
-  effectSecondaryColor?: string
-  effectDistance?: number
-  effectAngle?: number
-  effectCurve?: number // -100 to 100 (0 = Basic straight text)
-  locked?: boolean
-  hidden?: boolean
 }
 
 export type TextGraphicObject = {
@@ -199,8 +161,6 @@ export type TextGraphicObject = {
   rotation: number
   opacity: number // 0 to 100
   shadow: TextShadowConfig
-  locked?: boolean
-  hidden?: boolean
 }
 
 export type TextTemplateCategoryId = 'text-groups' | 'promation' | 'holiday'
@@ -244,8 +204,6 @@ export type OverlayImageObject = {
   opacity: number // 0 to 100
   flipX?: boolean
   flipY?: boolean
-  locked?: boolean
-  hidden?: boolean
 }
 
 export type ImageState = {
@@ -286,19 +244,6 @@ export type FrameSettings = {
   transparentBorder: boolean
 }
 
-export type CellShadowConfig = {
-  enabled: boolean
-  color: string
-  secondaryColor?: string
-  blur: number
-  distance: number
-  angle: number // 0 to 360 degrees
-  opacity: number // 0 to 100
-  strokeColor?: string
-  strokeWidth?: number // 0 to 30
-  roundedCorner?: boolean
-}
-
 export type CollageCellPhoto = {
   src: string
   naturalWidth: number
@@ -310,11 +255,8 @@ export type CollageCellPhoto = {
   fitMode?: 'cover' | 'contain'
   flipX?: boolean
   flipY?: boolean
-  opacity?: number // 0 to 100 (100 default)
-  shadow?: CellShadowConfig
   adjustments?: ImageAdjustments
   filter?: FilterSettings
-  frame?: FrameSettings
 }
 
 export type CollageState = {
@@ -327,12 +269,6 @@ export type CollageState = {
   margins: number
   cornerRadius: number
   borderColor: string
-  backgroundImageSrc?: string
-  backgroundImageFit?: 'cover' | 'contain'
-  deletedCells?: number[]
-  lockedCells?: number[]
-  hiddenCells?: number[]
-  cellOffsets?: Record<number, { x: number; y: number }>
   photos: Record<number, CollageCellPhoto>
 }
 
@@ -364,7 +300,6 @@ export type EditorTab =
   | 'shapes'
   | 'collage'
   | 'templates'
-  | 'background'
 
 export type CropTargetSize = {
   id: string

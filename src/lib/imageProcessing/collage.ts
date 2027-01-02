@@ -12,7 +12,6 @@ import {
   hasPendingAdjustments,
   renderProcessedCanvasAsync,
 } from '@/lib/imageProcessing/adjustments'
-import { applyFrameToCanvasAsync } from '@/lib/imageProcessing/frames'
 import { loadHtmlImage } from '@/lib/imageProcessing/transforms'
 import {
   DEFAULT_ADJUSTMENTS,
@@ -125,79 +124,6 @@ function computeContentBox(cells: CollageCellSpec[]): {
   }
 }
 
-export function isCollageCellDeleted(collage: CollageState, index: number): boolean {
-  return Boolean(collage.deletedCells?.includes(index))
-}
-
-export function isCollageCellLocked(collage: CollageState, index: number): boolean {
-  return Boolean(collage.lockedCells?.includes(index))
-}
-
-export function toggleCollageCellLock(collage: CollageState, cellIndex: number): CollageState {
-  const locked = new Set(collage.lockedCells ?? [])
-  if (locked.has(cellIndex)) locked.delete(cellIndex)
-  else locked.add(cellIndex)
-  const next = Array.from(locked).sort((a, b) => a - b)
-  return {
-    ...collage,
-    lockedCells: next.length > 0 ? next : undefined,
-  }
-}
-
-export function isCollageCellHidden(collage: CollageState, index: number): boolean {
-  return Boolean(collage.hiddenCells?.includes(index))
-}
-
-export function toggleCollageCellHidden(collage: CollageState, cellIndex: number): CollageState {
-  const hidden = new Set(collage.hiddenCells ?? [])
-  if (hidden.has(cellIndex)) hidden.delete(cellIndex)
-  else hidden.add(cellIndex)
-  const next = Array.from(hidden).sort((a, b) => a - b)
-  return {
-    ...collage,
-    hiddenCells: next.length > 0 ? next : undefined,
-  }
-}
-
-export function getVisibleCollageCellIndices(
-  collage: CollageState,
-  totalCells: number,
-): number[] {
-  const deleted = new Set(collage.deletedCells ?? [])
-  const out: number[] = []
-  for (let i = 0; i < totalCells; i++) {
-    if (!deleted.has(i)) out.push(i)
-  }
-  return out
-}
-
-export function deleteCollageCellElement(
-  collage: CollageState,
-  cellIndex: number,
-): CollageState {
-  const nextPhotos = { ...collage.photos }
-  delete nextPhotos[cellIndex]
-  const deleted = new Set(collage.deletedCells ?? [])
-  deleted.add(cellIndex)
-  return {
-    ...collage,
-    photos: nextPhotos,
-    deletedCells: Array.from(deleted).sort((a, b) => a - b),
-  }
-}
-
-export function deleteCollageCellImage(
-  collage: CollageState,
-  cellIndex: number,
-): CollageState {
-  const nextPhotos = { ...collage.photos }
-  delete nextPhotos[cellIndex]
-  return {
-    ...collage,
-    photos: nextPhotos,
-  }
-}
-
 export function resolveTemplateDefinition(collage: CollageState): {
   cells: CollageCellSpec[]
   strokeMode: 'grid' | 'framed'
@@ -224,71 +150,6 @@ export function resolveTemplateDefinition(collage: CollageState): {
   }
 }
 
-function hexToRgba(hex: string, alpha: number): string {
-  const clean = hex.replace('#', '').trim()
-  const full =
-    clean.length === 3
-      ? clean
-          .split('')
-          .map((c) => c + c)
-          .join('')
-      : clean
-  if (!/^[0-9a-f]{6}$/i.test(full)) {
-    return `rgba(0, 0, 0, ${Math.max(0, Math.min(1, alpha))})`
-  }
-  const r = parseInt(full.slice(0, 2), 16)
-  const g = parseInt(full.slice(2, 4), 16)
-  const b = parseInt(full.slice(4, 6), 16)
-  return `rgba(${r}, ${g}, ${b}, ${Math.max(0, Math.min(1, alpha))})`
-}
-
-export type AlignToPageTarget = 'left' | 'center' | 'right' | 'top' | 'middle' | 'bottom'
-
-export function alignCollageCellToPage(
-  collage: CollageState,
-  cellIndex: number,
-  target: AlignToPageTarget,
-): CollageState {
-  const { cells, strokeMode, isStaticTemplate } = resolveTemplateDefinition(collage)
-  const cell = cells[cellIndex]
-  if (!cell) return collage
-  // Measure unshifted geometry so alignment positions relative to the full page (0..100)
-  const baseCollage: CollageState = { ...collage, cellOffsets: undefined }
-  const geom = resolveCollageCellGeometry(baseCollage, cell, cells, strokeMode, isStaticTemplate)
-  const { x: bx, y: by, width: bw, height: bh } = geom.overlayBBox
-  const cur = collage.cellOffsets?.[cellIndex] ?? { x: 0, y: 0 }
-
-  let nextX = cur.x
-  let nextY = cur.y
-  if (target === 'left') nextX = -bx
-  else if (target === 'center') nextX = (100 - bw) / 2 - bx
-  else if (target === 'right') nextX = 100 - bw - bx
-  else if (target === 'top') nextY = -by
-  else if (target === 'middle') nextY = (100 - bh) / 2 - by
-  else if (target === 'bottom') nextY = 100 - bh - by
-
-  return {
-    ...collage,
-    cellOffsets: {
-      ...(collage.cellOffsets ?? {}),
-      [cellIndex]: { x: nextX, y: nextY },
-    },
-  }
-}
-
-export function resetCollageCellOffset(
-  collage: CollageState,
-  cellIndex: number,
-): CollageState {
-  if (!collage.cellOffsets?.[cellIndex]) return collage
-  const next = { ...collage.cellOffsets }
-  delete next[cellIndex]
-  return {
-    ...collage,
-    cellOffsets: Object.keys(next).length > 0 ? next : undefined,
-  }
-}
-
 export function resolveCollageCellGeometry(
   collage: CollageState,
   cell: CollageCellSpec,
@@ -297,10 +158,6 @@ export function resolveCollageCellGeometry(
   isStaticTemplate: boolean,
 ): ResolvedCellGeometry {
   const { width, height } = collage
-  const cellIdx = allCells.indexOf(cell)
-  const shift = cellIdx >= 0 ? collage.cellOffsets?.[cellIdx] : undefined
-  const shiftXPx = shift ? (shift.x / 100) * width : 0
-  const shiftYPx = shift ? (shift.y / 100) * height : 0
   const minSide = Math.min(width, height)
   const marginPx = isStaticTemplate ? 0 : (Math.max(0, collage.margins) / 1000) * minSide
   const spacingPx = (Math.max(0, collage.spacing) / 1000) * minSide
@@ -324,11 +181,6 @@ export function resolveCollageCellGeometry(
     if (y > contentBox.minY + 0.25) py1 += halfGap
     if (x + rw < contentBox.minX + contentBox.width - 0.25) px2 -= halfGap
     if (y + rh < contentBox.minY + contentBox.height - 0.25) py2 -= halfGap
-
-    px1 += shiftXPx
-    px2 += shiftXPx
-    py1 += shiftYPx
-    py2 += shiftYPx
 
     const cw = Math.max(4, px2 - px1)
     const ch = Math.max(4, py2 - py1)
@@ -374,9 +226,6 @@ export function resolveCollageCellGeometry(
     offsetX = marginPx + (innerW - scaledW) / 2 - contentBox.minX * uniformScale
     offsetY = marginPx + (innerH - scaledH) / 2 - contentBox.minY * uniformScale
   }
-
-  offsetX += shiftXPx
-  offsetY += shiftYPx
 
   const rawD =
     cell.rect && collage.cornerRadius > 0
@@ -731,29 +580,7 @@ export async function renderCollageImage(
   ctx.fillStyle = collage.borderColor || '#ffffff'
   ctx.fillRect(0, 0, collage.width, collage.height)
 
-  if (collage.backgroundImageSrc) {
-    try {
-      const bgImg = await getCachedCollageImg(collage.backgroundImageSrc)
-      const natW = Math.max(1, bgImg.naturalWidth || collage.width)
-      const natH = Math.max(1, bgImg.naturalHeight || collage.height)
-      const fit = collage.backgroundImageFit ?? 'cover'
-      const scale =
-        fit === 'contain'
-          ? Math.min(collage.width / natW, collage.height / natH)
-          : Math.max(collage.width / natW, collage.height / natH)
-      const drawW = natW * scale
-      const drawH = natH * scale
-      const dx = (collage.width - drawW) / 2
-      const dy = (collage.height - drawH) / 2
-      ctx.save()
-      ctx.imageSmoothingEnabled = true
-      ctx.imageSmoothingQuality = 'high'
-      ctx.drawImage(bgImg, dx, dy, drawW, drawH)
-      ctx.restore()
-    } catch {
-      // Fall back to solid background color if image fails to load
-    }
-  } else if (staticTemplate?.backgroundImageSrc) {
+  if (staticTemplate?.backgroundImageSrc) {
     try {
       const bgImg = await getCachedCollageImg(staticTemplate.backgroundImageSrc)
       ctx.drawImage(bgImg, 0, 0, collage.width, collage.height)
@@ -812,60 +639,9 @@ export async function renderCollageImage(
     }),
   )
 
-  const deletedSet = new Set(collage.deletedCells ?? [])
-  const hiddenSet = new Set(collage.hiddenCells ?? [])
   const orderedCells = cells
     .map((cell, index) => ({ cell, index }))
-    .filter(({ index }) => !deletedSet.has(index) && !hiddenSet.has(index))
     .sort((a, b) => (a.cell.zIndex ?? 0) - (b.cell.zIndex ?? 0) || a.index - b.index)
-
-  // Pre-render per-cell frames at exact cell pixel dimensions so cover-crop never slices the frame
-  const framedCellCanvases = new Map<number, HTMLCanvasElement>()
-  await Promise.all(
-    orderedCells.map(async ({ cell, index }) => {
-      const photo = collage.photos[index]
-      if (!photo?.frame || photo.frame.style === 'none') return
-      const imgEl = cellDrawables.get(index) ?? loadedImages.get(photo.src)
-      if (!imgEl) return
-      const geom = resolveCollageCellGeometry(
-        collage,
-        cell,
-        cells,
-        strokeMode,
-        isStaticTemplate,
-      )
-      const cw = Math.max(1, Math.round(geom.pixelBBox.width))
-      const ch = Math.max(1, Math.round(geom.pixelBBox.height))
-      const cellCanvas = document.createElement('canvas')
-      cellCanvas.width = cw
-      cellCanvas.height = ch
-      const cCtx = cellCanvas.getContext('2d')
-      if (!cCtx) return
-      if (photo.fitMode === 'contain') {
-        cCtx.fillStyle = collage.borderColor || '#f8fafc'
-        cCtx.fillRect(0, 0, cw, ch)
-      }
-      const { cx, cy, drawW, drawH } = computeCellCoverDrawMetrics(geom.pixelBBox, photo)
-      cCtx.save()
-      cCtx.translate(cx - geom.pixelBBox.x, cy - geom.pixelBBox.y)
-      if (photo.rotation) {
-        cCtx.rotate((photo.rotation * Math.PI) / 180)
-      }
-      if (photo.flipX || photo.flipY) {
-        cCtx.scale(photo.flipX ? -1 : 1, photo.flipY ? -1 : 1)
-      }
-      cCtx.imageSmoothingEnabled = true
-      cCtx.imageSmoothingQuality = 'high'
-      cCtx.drawImage(imgEl, -drawW / 2, -drawH / 2, drawW, drawH)
-      cCtx.restore()
-      try {
-        const framed = await applyFrameToCanvasAsync(cellCanvas, photo.frame)
-        framedCellCanvases.set(index, framed)
-      } catch {
-        framedCellCanvases.set(index, cellCanvas)
-      }
-    }),
-  )
 
   const minSide = Math.min(collage.width, collage.height)
   const spacingPx = (Math.max(0, collage.spacing) / 1000) * minSide
@@ -901,76 +677,25 @@ export async function renderCollageImage(
       ctx.restore()
     }
 
-    // Outer drop shadow / neon dual-shadow (clipped to outside so transparent photos show pure shadow)
-    if (photo?.shadow?.enabled) {
-      const sh = photo.shadow
-      const rad = ((sh.angle ?? 135) * Math.PI) / 180
-      const dist = (sh.distance ?? 12) * (minSide / 600)
-      const blur = (sh.blur ?? 18) * (minSide / 600)
-      const alpha = Math.max(0, Math.min(1, (sh.opacity ?? 45) / 100))
-      const cellAlpha = Math.max(0, Math.min(1, (photo.opacity ?? 100) / 100))
-      const outsidePath = new Path2D()
-      outsidePath.rect(-250, -250, collage.width + 500, collage.height + 500)
-      outsidePath.addPath(geom.pixelPath2D)
-
-      ctx.save()
-      ctx.clip(outsidePath, 'evenodd')
-      ctx.shadowColor = hexToRgba(sh.color || '#000000', alpha * cellAlpha)
-      ctx.shadowBlur = blur
-      ctx.shadowOffsetX = Math.cos(rad) * dist
-      ctx.shadowOffsetY = Math.sin(rad) * dist
-      ctx.fillStyle = sh.color || '#000000'
-      ctx.fill(geom.pixelPath2D)
-
-      if (sh.secondaryColor) {
-        ctx.shadowColor = hexToRgba(sh.secondaryColor, alpha * cellAlpha)
-        ctx.shadowOffsetX = -Math.cos(rad) * dist
-        ctx.shadowOffsetY = -Math.sin(rad) * dist
-        ctx.fillStyle = sh.secondaryColor
-        ctx.fill(geom.pixelPath2D)
-      }
-      ctx.restore()
-    }
-
     ctx.save()
     ctx.clip(geom.pixelPath2D)
 
     if (photo && imgEl) {
-      const cellAlpha = Math.max(0, Math.min(1, (photo.opacity ?? 100) / 100))
-      ctx.globalAlpha = cellAlpha
-      const framedCanvas = framedCellCanvases.get(index)
-      if (framedCanvas) {
-        const bx = geom.pixelBBox.x
-        const by = geom.pixelBBox.y
-        const bw = geom.pixelBBox.width
-        const bh = geom.pixelBBox.height
-        if (framedCanvas.width === Math.round(bw) && framedCanvas.height === Math.round(bh)) {
-          ctx.drawImage(framedCanvas, bx, by, bw, bh)
-        } else {
-          ctx.fillStyle = collage.borderColor || '#f8fafc'
-          ctx.fillRect(bx, by, bw, bh)
-          const fit = Math.min(bw / Math.max(1, framedCanvas.width), bh / Math.max(1, framedCanvas.height))
-          const fw = framedCanvas.width * fit
-          const fh = framedCanvas.height * fit
-          ctx.drawImage(framedCanvas, bx + (bw - fw) / 2, by + (bh - fh) / 2, fw, fh)
-        }
-      } else {
-        if (photo.fitMode === 'contain') {
-          ctx.fillStyle = collage.borderColor || '#f8fafc'
-          ctx.fillRect(0, 0, collage.width, collage.height)
-        }
-        const { cx, cy, drawW, drawH } = computeCellCoverDrawMetrics(geom.pixelBBox, photo)
-        ctx.translate(cx, cy)
-        if (photo.rotation) {
-          ctx.rotate((photo.rotation * Math.PI) / 180)
-        }
-        if (photo.flipX || photo.flipY) {
-          ctx.scale(photo.flipX ? -1 : 1, photo.flipY ? -1 : 1)
-        }
-        ctx.imageSmoothingEnabled = true
-        ctx.imageSmoothingQuality = 'high'
-        ctx.drawImage(imgEl, -drawW / 2, -drawH / 2, drawW, drawH)
+      if (photo.fitMode === 'contain') {
+        ctx.fillStyle = collage.borderColor || '#f8fafc'
+        ctx.fillRect(0, 0, collage.width, collage.height)
       }
+      const { cx, cy, drawW, drawH } = computeCellCoverDrawMetrics(geom.pixelBBox, photo)
+      ctx.translate(cx, cy)
+      if (photo.rotation) {
+        ctx.rotate((photo.rotation * Math.PI) / 180)
+      }
+      if (photo.flipX || photo.flipY) {
+        ctx.scale(photo.flipX ? -1 : 1, photo.flipY ? -1 : 1)
+      }
+      ctx.imageSmoothingEnabled = true
+      ctx.imageSmoothingQuality = 'high'
+      ctx.drawImage(imgEl, -drawW / 2, -drawH / 2, drawW, drawH)
     } else {
       ctx.fillStyle = '#f8fafc'
       ctx.fillRect(0, 0, collage.width, collage.height)
@@ -978,21 +703,8 @@ export async function renderCollageImage(
 
     ctx.restore()
 
-    // Optional cell stroke (from Shadows -> Advanced Settings -> Thickness & Color)
-    const shStrokeW =
-      photo?.shadow?.enabled && (photo.shadow.strokeWidth ?? 0) > 0
-        ? (photo.shadow.strokeWidth ?? 0) * (minSide / 500) * 2
-        : 0
-    if (shStrokeW > 0 && photo?.shadow) {
-      ctx.save()
-      ctx.strokeStyle = photo.shadow.strokeColor || photo.shadow.color || '#000000'
-      ctx.lineWidth = shStrokeW
-      ctx.lineJoin = photo.shadow.roundedCorner ? 'round' : 'miter'
-      ctx.lineCap = photo.shadow.roundedCorner ? 'round' : 'butt'
-      ctx.stroke(geom.pixelPath2D)
-      ctx.restore()
-    } else if (!geom.isInsetRect) {
-      // Border / spacing stroke
+    // Border / spacing stroke
+    if (!geom.isInsetRect) {
       const strokeW =
         strokeMode === 'framed' && (cell.zIndex ?? 0) > 0
           ? Math.max(6, spacingPx * 1.2)

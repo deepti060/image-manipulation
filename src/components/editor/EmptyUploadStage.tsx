@@ -32,7 +32,6 @@ const TAB_HEADINGS: Record<EditorTab, string> = {
   shapes: 'Add Shapes',
   collage: 'Create Collage',
   templates: 'Choose a Template',
-  background: 'Choose a Background',
 }
 
 const SAMPLE_IMAGES: Array<{ src: string; label: string }> = [

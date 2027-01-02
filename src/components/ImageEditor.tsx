@@ -51,8 +51,7 @@ export function ImageEditor() {
       tab === 'text' ||
       tab === 'shapes' ||
       tab === 'collage' ||
-      tab === 'templates' ||
-      tab === 'background'
+      tab === 'templates'
     ) {
       setActiveTab(tab)
     }

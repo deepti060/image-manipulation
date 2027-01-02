@@ -1,7 +1,6 @@
-import { cache, FabricImage, FabricText, filters, Shadow, StaticCanvas, Textbox } from 'fabric'
+import { cache, FabricImage, filters, Shadow, StaticCanvas, Textbox } from 'fabric'
 import { ensureFontLoaded } from '@/lib/fontLoader'
 import { createFabricShape } from '@/lib/shapes'
-import { buildCurvedTextPath, getGlitchOffsets } from '@/lib/textEffects'
 import { hasPendingAdjustments, renderProcessedDataUrl } from '@/lib/imageProcessing/adjustments'
 import {
   DEFAULT_FRAME,
@@ -193,7 +192,6 @@ export async function exportComposition(params: {
   })
 
   for (const item of overlayImages) {
-    if (item.hidden) continue
     const overlayNode = await FabricImage.fromURL(item.src)
     const srcW = overlayNode.width || item.width || 200
     const srcH = overlayNode.height || item.height || 200
@@ -213,7 +211,6 @@ export async function exportComposition(params: {
   }
 
   for (const item of textGraphics) {
-    if (item.hidden) continue
     const graphicNode = await FabricImage.fromURL(item.src)
     const srcW = graphicNode.width || item.width || 320
     const srcH = graphicNode.height || item.height || 220
@@ -259,44 +256,10 @@ export async function exportComposition(params: {
   }
 
   texts.forEach((item) => {
-    if (item.hidden) return
-    const isCurved = Math.abs(item.effectCurve ?? 0) >= 1
-
-    if (item.textEffect === 'glitch') {
-      const { c1, c2 } = getGlitchOffsets(item, 1)
-      for (const layer of [c1, c2]) {
-        const ghostOpts = {
-          left: item.x + layer.x,
-          top: item.y + layer.y,
-          angle: item.rotation,
-          fontSize: Math.max(6, item.fontSize),
-          fontFamily: item.fontFamily,
-          fontWeight: item.fontWeight,
-          fontStyle: item.fontStyle,
-          underline: item.underline,
-          textAlign: item.textAlign,
-          fill: layer.color,
-          charSpacing: item.charSpacing ?? 0,
-          lineHeight: item.lineHeight ?? 1.16,
-          opacity: ((item.opacity ?? 100) / 100) * 0.9,
-          originX: 'left' as const,
-          originY: 'top' as const,
-        }
-        staticCanvas.add(
-          isCurved
-            ? new FabricText(item.text.replace(/\n/g, ' '), {
-                ...ghostOpts,
-                path: buildCurvedTextPath(Math.max(40, item.width), item.effectCurve ?? 0),
-                pathSide: 'left',
-              })
-            : new Textbox(item.text, { ...ghostOpts, width: Math.max(8, item.width) }),
-        )
-      }
-    }
-
-    const commonOpts = {
+    const textNode = new Textbox(item.text, {
       left: item.x,
       top: item.y,
+      width: Math.max(8, item.width),
       angle: item.rotation,
       fontSize: Math.max(6, item.fontSize),
       fontFamily: item.fontFamily,
@@ -309,8 +272,6 @@ export async function exportComposition(params: {
       strokeWidth: item.stroke ? (item.strokeWidth ?? 1) : 0,
       paintFirst: item.paintFirst ?? 'fill',
       charSpacing: item.charSpacing ?? 0,
-      lineHeight: item.lineHeight ?? 1.16,
-      textBackgroundColor: item.textBackgroundColor || undefined,
       opacity: (item.opacity ?? 100) / 100,
       shadow: item.shadow?.enabled
         ? new Shadow({
@@ -321,19 +282,9 @@ export async function exportComposition(params: {
             nonScaling: true,
           })
         : undefined,
-      originX: 'left' as const,
-      originY: 'top' as const,
-    }
-    const textNode = isCurved
-      ? new FabricText(item.text.replace(/\n/g, ' '), {
-          ...commonOpts,
-          path: buildCurvedTextPath(Math.max(40, item.width), item.effectCurve ?? 0),
-          pathSide: 'left',
-        })
-      : new Textbox(item.text, {
-          ...commonOpts,
-          width: Math.max(8, item.width),
-        })
+      originX: 'left',
+      originY: 'top',
+    })
     staticCanvas.add(textNode)
   })
 

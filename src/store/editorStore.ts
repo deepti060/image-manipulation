@@ -5,8 +5,6 @@ import {
   DEFAULT_FILTER,
   DEFAULT_FRAME,
   DEFAULT_TEXT_DRAFT,
-  type BlurMode,
-  type BlurRegion,
   type CollageCellPhoto,
   type CollageState,
   type CropRegion,
@@ -14,7 +12,6 @@ import {
   type CropTargetSize,
   type CutoutArea,
   type CutoutBrushMode,
-  DEFAULT_BLUR_REGION,
   type EditorPage,
   type EditorSnapshot,
   type EditorTab,
@@ -63,7 +60,6 @@ type EditorStore = {
   imageLoadVersion: number
   collage: CollageState | null
   selectedCollageCell: number | null
-  selectedBackground: boolean
   collageZoomEditCell: number | null
   collageLivePreview: { cellIndex: number; photo: CollageCellPhoto } | null
   texts: TextObject[]
@@ -113,14 +109,6 @@ type EditorStore = {
   cutoutApplyTick: number
   cutoutResetTick: number
 
-  // Selective Focus Blur state
-  isBlurMode: boolean
-  blurMode: BlurMode
-  blurIntensity: number
-  blurRegion: BlurRegion
-  blurApplyTick: number
-  blurResetTick: number
-
   // History
   history: EditorSnapshot[]
   future: EditorSnapshot[]
@@ -130,9 +118,6 @@ type EditorStore = {
   activePageId: string
   rightPanelOpen: boolean
   rightPanelTab: 'pages' | 'layers'
-  shadowsPanelOpen: boolean
-  textEffectsPanelOpen: boolean
-  cellAdjustPanelOpen: boolean
 
   // Actions
   setActiveTab: (tab: EditorTab) => void
@@ -147,7 +132,6 @@ type EditorStore = {
     recordHistory?: boolean,
   ) => void
   setSelectedCollageCell: (cellIndex: number | null) => void
-  setSelectedBackground: (selected: boolean) => void
   setCollageZoomEditCell: (cellIndex: number | null) => void
   setCollageLivePreview: (preview: { cellIndex: number; photo: CollageCellPhoto } | null) => void
   setTemplatePhotoEditMode: (active: boolean) => void
@@ -190,13 +174,6 @@ type EditorStore = {
   triggerCutoutApply: () => void
   triggerCutoutCancel: () => void
 
-  setIsBlurMode: (active: boolean) => void
-  setBlurMode: (mode: BlurMode) => void
-  setBlurIntensity: (intensity: number) => void
-  setBlurRegion: (region: Partial<BlurRegion>) => void
-  triggerBlurApply: () => void
-  triggerBlurCancel: () => void
-
   addText: (text: TextObject) => void
   updateText: (id: string, updates: Partial<TextObject>, recordHistory?: boolean) => void
   addTextGraphic: (graphic: TextGraphicObject) => void
@@ -230,9 +207,6 @@ type EditorStore = {
   // Multi-page & right panel actions
   setRightPanelOpen: (open: boolean) => void
   setRightPanelTab: (tab: 'pages' | 'layers') => void
-  setShadowsPanelOpen: (open: boolean) => void
-  setTextEffectsPanelOpen: (open: boolean) => void
-  setCellAdjustPanelOpen: (open: boolean) => void
   addPage: (blankImage: ImageState) => void
   switchPage: (pageId: string) => void
   duplicatePage: (pageId: string) => void
@@ -259,7 +233,6 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
   imageLoadVersion: 0,
   collage: null,
   selectedCollageCell: null,
-  selectedBackground: false,
   collageZoomEditCell: null,
   collageLivePreview: null,
   texts: [],
@@ -306,13 +279,6 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
   cutoutApplyTick: 0,
   cutoutResetTick: 0,
 
-  isBlurMode: false,
-  blurMode: 'circular',
-  blurIntensity: 50,
-  blurRegion: { ...DEFAULT_BLUR_REGION },
-  blurApplyTick: 0,
-  blurResetTick: 0,
-
   history: [],
   future: [],
 
@@ -337,34 +303,22 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
   activePageId: 'page-1',
   rightPanelOpen: false,
   rightPanelTab: 'pages',
-  shadowsPanelOpen: false,
-  textEffectsPanelOpen: false,
-  cellAdjustPanelOpen: false,
 
   setActiveTab: (activeTab) =>
     set((state) => ({
       activeTab,
-      shadowsPanelOpen: false,
-      textEffectsPanelOpen: false,
-      cellAdjustPanelOpen: false,
       isCropping: activeTab === 'crop' ? state.isCropping : false,
       isMosaicMode: activeTab === 'adjust' ? state.isMosaicMode : false,
       mosaicHasStrokes: activeTab === 'adjust' ? state.mosaicHasStrokes : false,
       isCutoutMode: activeTab === 'adjust' ? state.isCutoutMode : false,
       cutoutPreviewing: activeTab === 'adjust' ? state.cutoutPreviewing : false,
       cutoutHasStrokes: activeTab === 'adjust' ? state.cutoutHasStrokes : false,
-      isBlurMode: activeTab === 'adjust' ? state.isBlurMode : false,
       templatePhotoEditMode: activeTab === 'templates' ? state.templatePhotoEditMode : false,
       collageZoomEditCell:
         activeTab === 'collage' || activeTab === 'templates' ? state.collageZoomEditCell : null,
     })),
 
-  setSelectedId: (selectedId) =>
-    set((state) => ({
-      selectedId,
-      selectedBackground: selectedId !== null ? false : state.selectedBackground,
-      textEffectsPanelOpen: selectedId === null ? false : state.textEffectsPanelOpen,
-    })),
+  setSelectedId: (selectedId) => set({ selectedId }),
 
   setZoom: (zoom) =>
     set({
@@ -381,9 +335,6 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
         imageLoadVersion: state.imageLoadVersion + 1,
         collage: null,
         selectedCollageCell: null,
-        selectedBackground: false,
-        shadowsPanelOpen: false,
-        cellAdjustPanelOpen: false,
         collageZoomEditCell: null,
         collageLivePreview: null,
         texts: [],
@@ -404,8 +355,6 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
         isCutoutMode: false,
         cutoutPreviewing: false,
         cutoutHasStrokes: false,
-        isBlurMode: false,
-        blurRegion: { ...DEFAULT_BLUR_REGION },
         zoom: 'fit' as const,
         isComparing: false,
       }
@@ -431,7 +380,6 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
         isCropping: false,
         isMosaicMode: false,
         selectedId: null,
-        selectedBackground: collage === null ? false : state.selectedBackground,
       }
       if (!recordHistory) return base
       return {
@@ -441,20 +389,7 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
       }
     }),
 
-  setSelectedCollageCell: (selectedCollageCell) =>
-    set((state) => ({
-      selectedCollageCell,
-      selectedBackground: selectedCollageCell !== null ? false : state.selectedBackground,
-      shadowsPanelOpen: selectedCollageCell === null ? false : state.shadowsPanelOpen,
-      cellAdjustPanelOpen: selectedCollageCell === null ? false : state.cellAdjustPanelOpen,
-    })),
-
-  setSelectedBackground: (selectedBackground) =>
-    set(
-      selectedBackground
-        ? { selectedBackground: true, selectedId: null, selectedCollageCell: null }
-        : { selectedBackground: false },
-    ),
+  setSelectedCollageCell: (selectedCollageCell) => set({ selectedCollageCell }),
 
   setCollageZoomEditCell: (collageZoomEditCell) =>
     set((state) => ({
@@ -462,7 +397,6 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
       selectedCollageCell:
         collageZoomEditCell !== null ? collageZoomEditCell : state.selectedCollageCell,
       selectedId: collageZoomEditCell !== null ? null : state.selectedId,
-      selectedBackground: collageZoomEditCell !== null ? false : state.selectedBackground,
     })),
 
   setCollageLivePreview: (collageLivePreview) => set({ collageLivePreview }),
@@ -522,8 +456,6 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
     set((state) => ({
       isCropping,
       isMosaicMode: isCropping ? false : state.isMosaicMode,
-      isBlurMode: isCropping ? false : state.isBlurMode,
-      selectedBackground: isCropping ? false : state.selectedBackground,
       cropRegion: isCropping ? state.cropRegion : null,
       cropTargetSize: isCropping ? state.cropTargetSize : null,
     })),
@@ -577,10 +509,8 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
       isMosaicMode,
       isCropping: isMosaicMode ? false : state.isCropping,
       isCutoutMode: isMosaicMode ? false : state.isCutoutMode,
-      isBlurMode: isMosaicMode ? false : state.isBlurMode,
       cutoutPreviewing: isMosaicMode ? false : state.cutoutPreviewing,
       selectedId: isMosaicMode ? null : state.selectedId,
-      selectedBackground: isMosaicMode ? false : state.selectedBackground,
       mosaicHasStrokes: isMosaicMode ? state.mosaicHasStrokes : false,
       mosaicResetTick: isMosaicMode ? state.mosaicResetTick : state.mosaicResetTick + 1,
     })),
@@ -602,12 +532,10 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
       isCutoutMode: active,
       isCropping: active ? false : state.isCropping,
       isMosaicMode: active ? false : state.isMosaicMode,
-      isBlurMode: active ? false : state.isBlurMode,
       cutoutPreviewing: false,
       cutoutHasStrokes: active ? state.cutoutHasStrokes : false,
       cutoutResetTick: active ? state.cutoutResetTick : state.cutoutResetTick + 1,
       selectedId: active ? null : state.selectedId,
-      selectedBackground: active ? false : state.selectedBackground,
     })),
   setCutoutArea: (cutoutArea) => set({ cutoutArea, cutoutBrushMode: 'add' }),
   setCutoutBrushMode: (cutoutBrushMode) => set({ cutoutBrushMode }),
@@ -626,34 +554,6 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
       cutoutPreviewing: false,
       cutoutHasStrokes: false,
       cutoutResetTick: state.cutoutResetTick + 1,
-    })),
-
-  setIsBlurMode: (active) =>
-    set((state) => ({
-      isBlurMode: active,
-      isCropping: active ? false : state.isCropping,
-      isMosaicMode: active ? false : state.isMosaicMode,
-      isCutoutMode: active ? false : state.isCutoutMode,
-      cutoutPreviewing: active ? false : state.cutoutPreviewing,
-      blurRegion: active ? { ...DEFAULT_BLUR_REGION } : state.blurRegion,
-      blurResetTick: active ? state.blurResetTick : state.blurResetTick + 1,
-      selectedId: active ? null : state.selectedId,
-      selectedBackground: active ? false : state.selectedBackground,
-    })),
-  setBlurMode: (blurMode) => set({ blurMode }),
-  setBlurIntensity: (blurIntensity) =>
-    set({ blurIntensity: Math.min(100, Math.max(0, Math.round(blurIntensity))) }),
-  setBlurRegion: (region) =>
-    set((state) => ({
-      blurRegion: { ...state.blurRegion, ...region },
-    })),
-  triggerBlurApply: () => set((state) => ({ blurApplyTick: state.blurApplyTick + 1 })),
-  triggerBlurCancel: () =>
-    set((state) => ({
-      isBlurMode: false,
-      blurRegion: { ...DEFAULT_BLUR_REGION },
-      blurIntensity: 50,
-      blurResetTick: state.blurResetTick + 1,
     })),
 
   addText: (text) =>
@@ -895,7 +795,6 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
       image: previous.image,
       collage: previous.collage ?? null,
       selectedCollageCell: null,
-      selectedBackground: false,
       texts: previous.texts,
       textGraphics: previous.textGraphics,
       shapes: previous.shapes,
@@ -907,7 +806,6 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
       selectedId: null,
       isCropping: false,
       isMosaicMode: false,
-      isBlurMode: false,
       mosaicHasStrokes: false,
       cropRegion: null,
       cropTargetSize: null,
@@ -924,7 +822,6 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
       image: next.image,
       collage: next.collage ?? null,
       selectedCollageCell: null,
-      selectedBackground: false,
       texts: next.texts,
       textGraphics: next.textGraphics,
       shapes: next.shapes,
@@ -936,7 +833,6 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
       selectedId: null,
       isCropping: false,
       isMosaicMode: false,
-      isBlurMode: false,
       mosaicHasStrokes: false,
       cropRegion: null,
       cropTargetSize: null,
@@ -947,24 +843,6 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
 
   setRightPanelOpen: (rightPanelOpen) => set({ rightPanelOpen }),
   setRightPanelTab: (rightPanelTab) => set({ rightPanelTab }),
-  setShadowsPanelOpen: (shadowsPanelOpen) =>
-    set(
-      shadowsPanelOpen
-        ? { shadowsPanelOpen: true, textEffectsPanelOpen: false, cellAdjustPanelOpen: false }
-        : { shadowsPanelOpen: false },
-    ),
-  setTextEffectsPanelOpen: (textEffectsPanelOpen) =>
-    set(
-      textEffectsPanelOpen
-        ? { textEffectsPanelOpen: true, shadowsPanelOpen: false, cellAdjustPanelOpen: false }
-        : { textEffectsPanelOpen: false },
-    ),
-  setCellAdjustPanelOpen: (cellAdjustPanelOpen) =>
-    set(
-      cellAdjustPanelOpen
-        ? { cellAdjustPanelOpen: true, shadowsPanelOpen: false, textEffectsPanelOpen: false }
-        : { cellAdjustPanelOpen: false },
-    ),
 
   addPage: (blankImage) =>
     set((state) => {
@@ -996,9 +874,6 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
         image: blankImage,
         collage: null,
         selectedCollageCell: null,
-        selectedBackground: false,
-        shadowsPanelOpen: false,
-        cellAdjustPanelOpen: false,
         collageZoomEditCell: null,
         collageLivePreview: null,
         texts: [],
@@ -1013,7 +888,6 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
         isCropping: false,
         isMosaicMode: false,
         isCutoutMode: false,
-        isBlurMode: false,
         history: [],
         future: [],
       }
@@ -1035,7 +909,6 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
         image: snap.image,
         collage: snap.collage ?? null,
         selectedCollageCell: snap.collage ? 0 : null,
-        selectedBackground: false,
         collageZoomEditCell: null,
         collageLivePreview: null,
         texts: snap.texts,
@@ -1050,7 +923,6 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
         isCropping: false,
         isMosaicMode: false,
         isCutoutMode: false,
-        isBlurMode: false,
         history: [],
         future: [],
       }
@@ -1087,7 +959,6 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
         image: copy.snapshot.image,
         collage: copy.snapshot.collage ?? null,
         selectedCollageCell: copy.snapshot.collage ? 0 : null,
-        selectedBackground: false,
         collageZoomEditCell: null,
         collageLivePreview: null,
         texts: copy.snapshot.texts,
@@ -1102,7 +973,6 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
         isCropping: false,
         isMosaicMode: false,
         isCutoutMode: false,
-        isBlurMode: false,
         history: [],
         future: [],
       }
@@ -1127,7 +997,6 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
         image: snap.image,
         collage: snap.collage ?? null,
         selectedCollageCell: snap.collage ? 0 : null,
-        selectedBackground: false,
         collageZoomEditCell: null,
         collageLivePreview: null,
         texts: snap.texts,
@@ -1142,7 +1011,6 @@ export const useEditorStore = create<EditorStore>((set, get) => ({
         isCropping: false,
         isMosaicMode: false,
         isCutoutMode: false,
-        isBlurMode: false,
         history: [],
         future: [],
       }

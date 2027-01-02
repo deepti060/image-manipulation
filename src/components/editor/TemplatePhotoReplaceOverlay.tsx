@@ -1,10 +1,8 @@
 'use client'
 
-import { EyeOff, Lock, Upload } from 'lucide-react'
+import { Upload } from 'lucide-react'
 import { useMemo } from 'react'
 import {
-  isCollageCellHidden,
-  isCollageCellLocked,
   resolveCollageCellGeometry,
   resolveTemplateDefinition,
 } from '@/lib/imageProcessing/collage'
@@ -35,7 +33,6 @@ export function TemplatePhotoReplaceOverlay({
 
   const orderedCells = useMemo(() => {
     if (!resolved.isStaticTemplate || resolved.cells.length === 0) return []
-    const deletedSet = new Set(collage.deletedCells ?? [])
     return resolved.cells
       .map((cell, index) => ({
         cell,
@@ -48,7 +45,6 @@ export function TemplatePhotoReplaceOverlay({
           true,
         ),
       }))
-      .filter(({ index }) => !deletedSet.has(index))
       .sort((a, b) => (a.cell.zIndex ?? 0) - (b.cell.zIndex ?? 0) || a.index - b.index)
   }, [collage, resolved])
 
@@ -117,46 +113,8 @@ export function TemplatePhotoReplaceOverlay({
         >
           {orderedCells.map(({ index, geom }) => {
             const hasPhoto = Boolean(collage.photos[index])
-            const isLocked = isCollageCellLocked(collage, index)
-            const isHidden = isCollageCellHidden(collage, index)
             const isHovered = hoveredCell === index
             const isSelected = selectedCell === index
-            if (isHidden) {
-              if (!isSelected && !isHovered) return null
-              const cx = geom.overlayBBox.x + geom.overlayBBox.width / 2
-              const bottomY = geom.overlayBBox.y + geom.overlayBBox.height
-              return (
-                <div
-                  key={`tpl-hidden-${index}`}
-                  style={{
-                    left: `${cx}%`,
-                    top: `${Math.max(10, bottomY - 4)}%`,
-                  }}
-                  className="pointer-events-none absolute flex -translate-x-1/2 -translate-y-full items-center gap-1 whitespace-nowrap rounded-full bg-slate-900/80 px-2.5 py-1 text-[10px] font-semibold text-white shadow-md backdrop-blur-xs md:text-[11px]"
-                >
-                  <EyeOff className="h-3 w-3 shrink-0" />
-                  <span>Hidden</span>
-                </div>
-              )
-            }
-            if (isLocked) {
-              if (!isSelected && !isHovered) return null
-              const cx = geom.overlayBBox.x + geom.overlayBBox.width / 2
-              const bottomY = geom.overlayBBox.y + geom.overlayBBox.height
-              return (
-                <div
-                  key={`tpl-lock-${index}`}
-                  style={{
-                    left: `${cx}%`,
-                    top: `${Math.max(10, bottomY - 4)}%`,
-                  }}
-                  className="pointer-events-none absolute flex -translate-x-1/2 -translate-y-full items-center gap-1 whitespace-nowrap rounded-full bg-slate-900/80 px-2.5 py-1 text-[10px] font-semibold text-white shadow-md backdrop-blur-xs md:text-[11px]"
-                >
-                  <Lock className="h-3 w-3 shrink-0" />
-                  <span>Locked</span>
-                </div>
-              )
-            }
             if (hasPhoto && !isSelected && !isHovered) return null
 
             const cx = geom.overlayBBox.x + geom.overlayBBox.width / 2
